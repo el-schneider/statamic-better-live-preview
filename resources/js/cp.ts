@@ -361,7 +361,7 @@ function registerFieldActions(): void {
         icon: 'eye',
         quick: true,
         visibleWhenReadOnly: true,
-        visible: fieldPath,
+        visible: (payload: never) => Boolean(fieldPath(payload)),
         run: (payload: never) => reveal(fieldPath(payload)),
     };
     const rowPath = ({ values }: { values?: { _id?: string } }) =>
@@ -370,7 +370,7 @@ function registerFieldActions(): void {
         title,
         icon: 'eye',
         visibleWhenReadOnly: true,
-        visible: rowPath,
+        visible: (payload: never) => Boolean(rowPath(payload)),
         run: (payload: never) => reveal(rowPath(payload)),
     };
 

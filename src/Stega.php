@@ -44,7 +44,7 @@ final class Stega
 
     /**
      * Whether a string reads as prose. Templates use the other kind (numbers, dates, URLs,
-     * e-mail addresses, colours) in attributes, comparisons and arithmetic, where a payload breaks them.
+     * e-mail addresses, hex colours) in attributes, comparisons and arithmetic, where a payload breaks them.
      */
     public static function isProse(string $value): bool
     {
