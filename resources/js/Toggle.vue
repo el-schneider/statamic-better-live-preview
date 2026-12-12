@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { Label, Switch } from '@statamic/cms/ui';
-import { onMounted, ref, useId } from 'vue';
+import { onMounted, ref, useId, watch } from 'vue';
 import { forgetPreview } from './store';
 
 // A Live Preview toolbar input: its value travels with every preview request as the
 // `better_live_preview` extra, so switching it off also skips the work on the server.
-const props = defineProps<{ value?: boolean }>();
+const props = defineProps<{ value?: boolean; loading?: boolean }>();
 const emit = defineEmits<{ input: [value: boolean] }>();
 
 const id = useId();
@@ -17,11 +17,35 @@ onMounted(() => {
     if (!enabled.value && props.value === undefined) emit('input', false);
 });
 
+/**
+ * Targets with `refresh: false` hot-reload: they swap the page's body, and the overlay script
+ * in the new body never runs. Once the preview with the overlay is ready, such a frame reloads.
+ */
+let reload: { frame: HTMLIFrameElement; started: boolean } | null = null;
+
+watch(
+    () => props.loading,
+    (loading) => {
+        if (!reload || (!loading && !reload.started)) return;
+        if (loading) {
+            reload.started = true;
+            return;
+        }
+
+        const { frame } = reload;
+        reload = null;
+        // A refreshing target has replaced the frame already.
+        if (frame === document.getElementById('live-preview-iframe')) frame.setAttribute('src', frame.src);
+    },
+);
+
 function update(value: boolean) {
     enabled.value = value;
     localStorage.setItem(storageKey, String(value));
     // The next preview has no overlay and sends no paths.
     if (!value) forgetPreview();
+    const frame = document.getElementById('live-preview-iframe');
+    reload = value && frame instanceof HTMLIFrameElement ? { frame, started: false } : null;
     emit('input', value);
 }
 </script>

@@ -13,6 +13,7 @@ const LABELLED_ATTRIBUTES = new Set(['alt', 'title', 'aria-label', 'placeholder'
 const LANDMARKS = new Set(['HTML', 'BODY', 'MAIN', 'HEADER', 'FOOTER', 'NAV', 'ASIDE']);
 const MEDIA = 'img, picture, video, svg, figure, canvas, iframe';
 const URL_ELEMENTS = 'a[href], img, source, video';
+const CONFIG = 'script[type="application/json"]#better-live-preview-config';
 /** Attributes that can carry a payload or point to an asset or page. Others (style, class) change too often to watch. */
 const WATCHED_ATTRIBUTES = [...LABELLED_ATTRIBUTES, 'href', 'src', 'srcset', 'poster', 'content', 'value'];
 
@@ -30,8 +31,11 @@ interface Drawn {
     chipHeight: number;
 }
 
-function start({ map, outline }: OverlayConfig): void {
-    const matchUrl = createUrlMatcher(map, location.href);
+function start(config: OverlayConfig, configText: string | undefined): void {
+    const { outline } = config;
+    // Hot reloads (targets with `refresh: false`) bring a new map with the new body.
+    let { map } = config;
+    let matchUrl = createUrlMatcher(map, location.href);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
     /** Elements with the field paths whose text, attributes or asset files they show. */
@@ -289,7 +293,8 @@ function start({ map, outline }: OverlayConfig): void {
     function mount(): void {
         if (host.isConnected) return;
 
-        document.body.append(host);
+        // Outside the body, which hot reloads replace.
+        document.documentElement.append(host);
         if (!document.adoptedStyleSheets.includes(cursorSheet)) {
             document.adoptedStyleSheets = [...document.adoptedStyleSheets, cursorSheet];
         }
@@ -497,10 +502,7 @@ function start({ map, outline }: OverlayConfig): void {
     new MutationObserver((mutations) => {
         if (!mutations.some(mayAddTargets)) return;
         clearTimeout(rescan);
-        rescan = window.setTimeout(() => {
-            scan();
-            schedule();
-        }, 100);
+        rescan = window.setTimeout(refresh, 100);
     }).observe(document.documentElement, {
         subtree: true,
         childList: true,
@@ -512,6 +514,7 @@ function start({ map, outline }: OverlayConfig): void {
         if (host.contains(mutation.target)) return false;
         if (mutation.type === 'characterData') return mayHavePayload((mutation.target as Text).data);
         if (mutation.type === 'attributes') return true;
+        if ([...mutation.addedNodes, ...mutation.removedNodes].some(holdsConfig)) return true;
 
         return [...mutation.addedNodes].some((node) =>
             node instanceof Element
@@ -521,17 +524,49 @@ function start({ map, outline }: OverlayConfig): void {
         );
     }
 
-    scan();
+    /** Rescans after the page changed, with the new map if a hot reload brought one. */
+    function refresh(): void {
+        const text = readConfig();
+        if (text !== configText) {
+            configText = text;
+            // No config: the editor switched Inspect off, and the page has nothing to map.
+            map = parseConfig(text)?.map ?? { ref: map.ref, fields: {}, sets: {} };
+            matchUrl = createUrlMatcher(map, location.href);
+            marks.clear();
+            links.clear();
+        }
 
-    const ready: FrameMessage = {
-        source: SOURCE,
-        version: 1,
-        type: 'ready',
-        ref: map.ref,
-        paths: [...new Set([...[...marks.values(), ...links.values()].flat(), ...regionOf.keys()])],
-    };
-    // The CP answers from its own origin, which the overlay cannot know before.
-    window.parent.postMessage(ready, '*');
+        if (parentOrigin) mount();
+        scan();
+        announce();
+        schedule();
+    }
+
+    let announced = '';
+
+    /** Tells the CP which paths the page renders, whenever they change. */
+    function announce(): void {
+        const paths = [...new Set([...[...marks.values(), ...links.values()].flat(), ...regionOf.keys()])];
+        const key = JSON.stringify([map.ref, paths]);
+        if (key === announced) return;
+
+        announced = key;
+        const ready: FrameMessage = { source: SOURCE, version: 1, type: 'ready', ref: map.ref, paths };
+        // The CP answers from its own origin, which the overlay cannot know before.
+        window.parent.postMessage(ready, parentOrigin ?? '*');
+    }
+
+    scan();
+    announce();
+}
+
+function holdsConfig(node: Node): boolean {
+    return node instanceof Element && (node.matches(CONFIG) || !!node.querySelector(CONFIG));
+}
+
+/** InjectOverlay writes the config just before </body>, after the content of the page. */
+function readConfig(): string | undefined {
+    return [...document.querySelectorAll(CONFIG)].at(-1)?.textContent ?? undefined;
 }
 
 function separator(): HTMLElement {
@@ -658,9 +693,7 @@ function styles(outline: OverlayConfig['outline']): string {
 `;
 }
 
-// InjectOverlay writes the config just before </body>, after the content of the page.
-const config = parseConfig(
-    [...document.querySelectorAll('script[type="application/json"]#better-live-preview-config')].at(-1)?.textContent,
-);
+const configText = readConfig();
+const config = parseConfig(configText);
 
-if (config && window.parent !== window) start(config);
+if (config && window.parent !== window) start(config, configText);
