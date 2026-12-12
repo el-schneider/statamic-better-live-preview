@@ -1,50 +1,18 @@
-# Better Live Preview
+# AGENTS.md
 
-Statamic 6 addon: click anything in Live Preview to jump to its field in the Control Panel, and back, without template changes. It encodes field paths as invisible stega markers into the previewed entry's text, and an overlay in the preview maps the rendered page back to fields.
+## Workflow
 
-## Development Commands
+- Run `composer install` before `npm ci` (`@statamic/cms` is a file dependency on `vendor/`). `composer ci:check` runs everything CI runs and needs Node next to PHP.
+- `resources/dist/` is generated and committed; CI fails if it differs from a fresh build. `CHANGELOG.md` is written by the release workflow.
+- Sandboxes are machine-specific and live in an untracked `AGENTS.local.md` here or in a parent directory.
 
-Install Composer dependencies before npm dependencies: `@statamic/cms` is a file dependency on `vendor/statamic/cms`.
+## Invariants
 
-```bash
-composer ci:check   # everything CI checks: npm run check, types:check, npm test, then composer check
-composer check      # PHP gate: lint:check (pun format + lint), types:check (pun analyse), test (pest)
-composer lint       # pun format, pun lint --fix
-npm run check:fix   # oxfmt + oxlint through Vite+
-npm test            # vitest through Vite+
-npm run build       # rebuild resources/dist; commit it
-```
-
-- PHP: [Pun](https://punphp.com) formats (Pint's Laravel preset), lints and analyses (Larastan level 8 rules) from `pun.toml`. It comes from Composer (`shipfastlabs/pun`, pinned) and downloads its checksummed binary on first run.
-- JS: Vite+ (`vp`) builds, formats, lints and tests; `vue-tsc` checks types.
-- `ci:check` needs Node next to PHP. If your `composer` runs in a container without Node, run it with a Composer installed on the host.
-
-## Contributing
-
-- Keep PRs small and focused. Do not touch unrelated files.
-- Describe what you verified and how. Verify UI changes in a real browser with the addon installed in a Statamic app, in Live Preview and in the pop-out window.
-- Comments explain why, not what changed. History belongs in commits and changelogs.
-- Simple by default: a fresh install needs no config and no template changes. New options go into the config file with their documentation as comments there, not into the README.
-- No new dependencies without discussion.
-
-## Manual Testing
-
-Sandboxes and credentials belong in an untracked `AGENTS.local.md` in this directory or a parent. Read it before running the addon in a Statamic app; keep machine-specific details out of shared instructions.
-
-## Off-Limits Files
-
-- `resources/dist/` is generated; do not edit it by hand. Frontend changes include the rebuilt assets (`npm run build`); CI rebuilds and fails if they differ.
-- `CHANGELOG.md` is maintainer-owned; the release workflow writes it from the release notes.
-- Do not edit `vendor/` or lock files unless dependencies change.
-
-## Project Invariants
-
-- Zero production footprint: nothing is encoded, injected or rendered outside Live Preview requests on `statamic.web` routes. Static caches, `{{ cache }}`, REST and GraphQL stay clean.
-- Markers live only in a clone of the previewed item and are never saved. A save after previewing must leave content files without zero-width characters.
-- Never encode values that templates use as URLs, slugs, dates, numbers or option keys; only free text (text, textarea, markdown, Bard text).
-- The overlay builds its DOM with DOM methods and constructed stylesheets, never `innerHTML`, and validates its config (colours, offset, map shape) before use.
-- `postMessage` in both directions checks the source window, the origin and the message shape (`Object.hasOwn`, no prototype keys); the overlay only answers the origin that initialised it.
-- Outline config values are validated server-side; anything that could inject CSS falls back to the default.
+- No footprint outside Live Preview requests on `statamic.web` routes: static caches, `{{ cache }}`, REST and GraphQL stay clean.
+- Markers live only in a clone of the previewed item and are never saved.
+- Encode free text only (text, textarea, markdown, Bard text), never values templates use as URLs, slugs, dates, numbers or option keys.
+- The overlay never uses `innerHTML`; it validates its config before use. `postMessage` checks source window, origin and message shape in both directions.
+- Simple by default: a fresh install needs no config and no template changes. Options are documented as comments in the config file.
 
 ## Gotchas
 
