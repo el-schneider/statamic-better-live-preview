@@ -7,3 +7,4 @@ composer.lock
 /.worktrees/
 /notes/
 AGENTS*.local.md
+tests/__fixtures__/dev-null/
