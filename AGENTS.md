@@ -1,6 +1,8 @@
-# AGENTS.md
+# Better Live Preview
 
-## Development commands
+Statamic 6 addon: click anything in Live Preview to jump to its field in the Control Panel, and back, without template changes. It encodes field paths as invisible stega markers into the previewed entry's text, and an overlay in the preview maps the rendered page back to fields.
+
+## Development Commands
 
 Install Composer dependencies before npm dependencies: `@statamic/cms` is a file dependency on `vendor/statamic/cms`.
 
@@ -19,12 +21,32 @@ npm run build       # rebuild resources/dist; commit it
 
 ## Contributing
 
-- Keep changes small and focused. Comments say why, not what changed.
-- Verify UI changes in a real browser with the addon installed in a Statamic app (see `AGENTS.local.md` for the sandbox).
+- Keep PRs small and focused. Do not touch unrelated files.
+- Describe what you verified and how. Verify UI changes in a real browser with the addon installed in a Statamic app, in Live Preview and in the pop-out window.
+- Comments explain why, not what changed. History belongs in commits and changelogs.
+- Simple by default: a fresh install needs no config and no template changes. New options go into the config file with their documentation as comments there, not into the README.
 - No new dependencies without discussion.
-- `CHANGELOG.md` is maintainer-owned; `resources/dist/` is generated (CI rebuilds it and fails on a difference).
 
-## Landmines
+## Manual Testing
+
+Sandboxes and credentials belong in an untracked `AGENTS.local.md` in this directory or a parent. Read it before running the addon in a Statamic app; keep machine-specific details out of shared instructions.
+
+## Off-Limits Files
+
+- `resources/dist/` is generated; do not edit it by hand. Frontend changes include the rebuilt assets (`npm run build`); CI rebuilds and fails if they differ.
+- `CHANGELOG.md` is maintainer-owned; the release workflow writes it from the release notes.
+- Do not edit `vendor/` or lock files unless dependencies change.
+
+## Project Invariants
+
+- Zero production footprint: nothing is encoded, injected or rendered outside Live Preview requests on `statamic.web` routes. Static caches, `{{ cache }}`, REST and GraphQL stay clean.
+- Markers live only in a clone of the previewed item and are never saved. A save after previewing must leave content files without zero-width characters.
+- Never encode values that templates use as URLs, slugs, dates, numbers or option keys; only free text (text, textarea, markdown, Bard text).
+- The overlay builds its DOM with DOM methods and constructed stylesheets, never `innerHTML`, and validates its config (colours, offset, map shape) before use.
+- `postMessage` in both directions checks the source window, the origin and the message shape (`Object.hasOwn`, no prototype keys); the overlay only answers the origin that initialised it.
+- Outline config values are validated server-side; anything that could inject CSS falls back to the default.
+
+## Gotchas
 
 - `resources/js/overlay.ts` runs in the Live Preview page and is inlined into it by `InjectOverlay`. It must not import any runtime module that `cp.ts` imports too: Rolldown would split a shared chunk and the inlined module would import a file that is not there. Share types only (`types.ts`).
 - The committed build embeds the export list of `@statamic/cms`, which changes between Statamic versions. Build with the lowest dependencies, as CI does: `composer update --prefer-lowest && npm run build`, then `composer update`.
