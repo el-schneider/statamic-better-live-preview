@@ -3,7 +3,7 @@
  * strips them from the DOM, maps elements and set regions to fields, and tells the CP which
  * field to open when the editor clicks. Injected only into Live Preview responses.
  */
-import { breadcrumb, createUrlMatcher, setFieldsOfKind } from './overlay-model';
+import { breadcrumb, createUrlMatcher, parseConfig, setFieldsOfKind } from './overlay-model';
 import { decode, mayHavePayload } from './stega';
 import type { Body, FrameMessage, OverlayConfig, ParentMessage } from './types';
 
@@ -265,23 +265,34 @@ function start({ map, outline }: OverlayConfig): void {
 
     // --- Drawing -------------------------------------------------------------------------
 
+    // Built without parsing HTML. Constructed stylesheets also pass a CSP without 'unsafe-inline'.
     const host = document.createElement('better-live-preview');
     const shadow = host.attachShadow({ mode: 'closed' });
-    shadow.innerHTML = `<style>${styles(outline)}</style><div class="box" hidden></div><div class="chip" role="status" hidden></div>`;
-    const box = shadow.querySelector<HTMLElement>('.box')!;
-    const chip = shadow.querySelector<HTMLElement>('.chip')!;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(styles(outline));
+    shadow.adoptedStyleSheets = [sheet];
+    const box = document.createElement('div');
+    box.className = 'box';
+    box.hidden = true;
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    chip.setAttribute('role', 'status');
+    chip.hidden = true;
+    shadow.append(box, chip);
 
     for (const [property, value] of Object.entries(HOST_STYLES)) host.style.setProperty(property, value, 'important');
     host.setAttribute('popover', 'manual');
 
-    const cursorStyle = document.createElement('style');
-    cursorStyle.textContent = `[${HOVER_ATTRIBUTE}] { cursor: pointer !important; }`;
+    const cursorSheet = new CSSStyleSheet();
+    cursorSheet.replaceSync(`[${HOVER_ATTRIBUTE}] { cursor: pointer !important; }`);
 
     function mount(): void {
         if (host.isConnected) return;
 
         document.body.append(host);
-        document.head.append(cursorStyle);
+        if (!document.adoptedStyleSheets.includes(cursorSheet)) {
+            document.adoptedStyleSheets = [...document.adoptedStyleSheets, cursorSheet];
+        }
         // The top layer stays above every stacking context of the site.
         host.showPopover?.();
     }
@@ -645,8 +656,9 @@ function styles(outline: OverlayConfig['outline']): string {
 `;
 }
 
-const config = JSON.parse(
-    document.getElementById('better-live-preview-config')?.textContent ?? 'null',
-) as OverlayConfig | null;
+// InjectOverlay writes the config just before </body>, after the content of the page.
+const config = parseConfig(
+    [...document.querySelectorAll('script[type="application/json"]#better-live-preview-config')].at(-1)?.textContent,
+);
 
 if (config && window.parent !== window) start(config);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { breadcrumb, createUrlMatcher, setFieldsOfKind } from './overlay-model';
+import { breadcrumb, createUrlMatcher, parseConfig, setFieldsOfKind } from './overlay-model';
 import type { FieldMap } from './types';
 
 const map: FieldMap = {
@@ -74,5 +74,27 @@ describe('createUrlMatcher', () => {
     it('does not match other files', () => {
         expect(match('/assets/images/team photo.jpg.webp')).toEqual([]);
         expect(match('/about-us')).toEqual([]);
+    });
+});
+
+describe('parseConfig', () => {
+    const outline = { color: 'oklch(0.6 0.2 30)', labelColor: '#fff', haloColor: null, offset: 3 };
+
+    it('reads the config InjectOverlay writes', () => {
+        expect(parseConfig(JSON.stringify({ map, outline }))).toEqual({ map, outline });
+    });
+
+    it('rejects text that is not a config', () => {
+        expect(parseConfig(undefined)).toBeNull();
+        expect(parseConfig('not json')).toBeNull();
+        expect(parseConfig(JSON.stringify({ map: { ref: 'x' }, outline }))).toBeNull();
+    });
+
+    it('rejects outline values that could leave the stylesheet', () => {
+        const color = 'red}</style><img src=x onerror=alert(1)><style>';
+
+        expect(parseConfig(JSON.stringify({ map, outline: { ...outline, color } }))).toBeNull();
+        expect(parseConfig(JSON.stringify({ map, outline: { ...outline, haloColor: 'red; }' } }))).toBeNull();
+        expect(parseConfig(JSON.stringify({ map, outline: { ...outline, offset: '3px; }' } }))).toBeNull();
     });
 });

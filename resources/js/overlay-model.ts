@@ -1,4 +1,36 @@
-import type { FieldInfo, FieldMap, SetInfo } from './types';
+import type { FieldInfo, FieldMap, OverlayConfig, SetInfo } from './types';
+
+/** InjectOverlay's colour pattern: the outline values end up in a stylesheet. */
+const COLOR =
+    /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([0-9a-z.,%\s/+-]+\))$/i;
+
+/**
+ * Reads the config script. The page may hold an element with the same id before it (user
+ * content, a widget), so the config is checked as untrusted input.
+ */
+export function parseConfig(text: string | null | undefined): OverlayConfig | null {
+    let value: unknown;
+    try {
+        value = JSON.parse(text ?? 'null');
+    } catch {
+        return null;
+    }
+
+    if (!isRecord(value) || !isRecord(value.map) || !isRecord(value.outline)) return null;
+    const { map, outline } = value;
+    const isColor = (color: unknown) => typeof color === 'string' && COLOR.test(color);
+
+    if (typeof map.ref !== 'string' || !isRecord(map.fields) || !isRecord(map.sets)) return null;
+    if (!isColor(outline.color) || !isColor(outline.labelColor)) return null;
+    if (outline.haloColor !== null && !isColor(outline.haloColor)) return null;
+    if (typeof outline.offset !== 'number' || !(outline.offset >= 0 && outline.offset <= 12)) return null;
+
+    return value as unknown as OverlayConfig;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 /** Labels from the outermost field down to the target: `Page builder › Article › Title`. */
 export function breadcrumb(map: FieldMap, path: string): string[] {

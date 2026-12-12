@@ -4,7 +4,7 @@
 /** Everything the overlay needs, inlined into the page by InjectOverlay. */
 export interface OverlayConfig {
     map: FieldMap;
-    /** Validated on the server; sites can still override them with the custom properties in overlay.ts. */
+    /** Validated on the server and by parseConfig(); sites can still override them with the custom properties in overlay.ts. */
     outline: { color: string; labelColor: string; haloColor: string | null; offset: number };
 }
 
