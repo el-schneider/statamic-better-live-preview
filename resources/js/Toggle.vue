@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Label, Switch } from '@statamic/cms/ui';
-import { onMounted, ref, useId, watch } from 'vue';
-import { forgetPreview } from './store';
+import { onMounted, useId, watch } from 'vue';
+import { forgetPreview, preview } from './store';
 
 // A Live Preview toolbar input: its value travels with every preview request as the
 // `better_live_preview` extra, so switching it off also skips the work on the server.
@@ -9,12 +9,11 @@ const props = defineProps<{ value?: boolean; loading?: boolean }>();
 const emit = defineEmits<{ input: [value: boolean] }>();
 
 const id = useId();
-const storageKey = 'statamic.better-live-preview.enabled';
-const enabled = ref(props.value ?? localStorage.getItem(storageKey) !== 'false');
 
 onMounted(() => {
+    if (props.value !== undefined) preview.inspect = props.value;
     // Unset means on; only an editor's earlier "off" needs to reach the server.
-    if (!enabled.value && props.value === undefined) emit('input', false);
+    else if (!preview.inspect) emit('input', false);
 });
 
 /**
@@ -40,8 +39,8 @@ watch(
 );
 
 function update(value: boolean) {
-    enabled.value = value;
-    localStorage.setItem(storageKey, String(value));
+    preview.inspect = value;
+    localStorage.setItem('statamic.better-live-preview.enabled', String(value));
     // The next preview has no overlay and sends no paths.
     if (!value) forgetPreview();
     const frame = document.getElementById('live-preview-iframe');
@@ -63,7 +62,7 @@ function update(value: boolean) {
             :id="id"
             size="sm"
             :aria-labelledby="`${id}-label`"
-            :model-value="enabled"
+            :model-value="preview.inspect"
             @update:model-value="update"
         />
         <Label :id="`${id}-label`" :for="id" :text="__('Inspect')" class="cursor-pointer whitespace-nowrap" />

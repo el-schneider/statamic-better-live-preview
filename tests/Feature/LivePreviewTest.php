@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use ElSchneider\BetterLivePreview\ServiceProvider;
 use Statamic\Facades\Entry;
 
 /** Publish form values as the CP sends them: rows carry `_id`, Bard sets `attrs.id`. */
@@ -89,6 +90,15 @@ it('changes nothing when disabled in the config', function () {
     $html = livePreview(page([]), formValues())->getContent();
 
     expect($html)->not->toMatch(HIDDEN_CHARACTERS)->not->toContain('better-live-preview-config');
+});
+
+it('adds the toolbar switches only when enabled in the config', function () {
+    expect(config('statamic.live_preview.inputs'))->toHaveKeys(['better_live_preview', 'better_live_preview_follow']);
+
+    config(['statamic.better-live-preview.enabled' => false, 'statamic.live_preview.inputs' => []]);
+    app()->getProvider(ServiceProvider::class)->bootAddon();
+
+    expect(config('statamic.live_preview.inputs'))->toBe([]);
 });
 
 it('keeps the stored entry clean, also when saved after a preview', function () {

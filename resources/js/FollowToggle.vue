@@ -4,7 +4,7 @@ import { useId } from 'vue';
 import { preview } from './store';
 
 // A Live Preview toolbar input that never emits: following focus is a CP-only setting
-// and must not refresh the preview.
+// and must not refresh the preview. Without Inspect there is no overlay to follow focus with.
 const id = useId();
 
 function update(value: boolean) {
@@ -19,9 +19,16 @@ function update(value: boolean) {
             :id="id"
             size="sm"
             :aria-labelledby="`${id}-label`"
-            :model-value="preview.follow"
+            :model-value="preview.follow && preview.inspect"
+            :disabled="!preview.inspect"
             @update:model-value="update"
         />
-        <Label :id="`${id}-label`" :for="id" :text="__('Follow focus')" class="cursor-pointer whitespace-nowrap" />
+        <Label
+            :id="`${id}-label`"
+            :for="id"
+            :text="__('Follow focus')"
+            class="whitespace-nowrap"
+            :class="preview.inspect ? 'cursor-pointer' : 'opacity-50'"
+        />
     </div>
 </template>

@@ -6,6 +6,8 @@ export const preview = reactive({
     fields: new Map<string, string>(),
     /** Row ids of rendered sets and grid rows → preview paths. */
     rows: new Map<string, string>(),
+    /** The Inspect switch: whether previews get the overlay. */
+    inspect: localStorage.getItem('statamic.better-live-preview.enabled') !== 'false',
     /** Whether focusing a field scrolls the preview to it. */
     follow: localStorage.getItem('statamic.better-live-preview.follow') === 'true',
 });

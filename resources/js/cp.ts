@@ -260,7 +260,7 @@ let shown = false;
  * (typing, tabbing, opening a set) also scrolls the preview to it. Both listen passively.
  */
 function highlight(target: EventTarget | null, reveal: boolean, delay: number): void {
-    if (!frame || !(target instanceof Element)) return;
+    if (!frame || !preview.inspect || !(target instanceof Element)) return;
     // Live Preview closed: the frame is gone (a pop-out frame registers as this window).
     if (frame.window !== window && frame.window !== previewWindow()) return closePreview();
 
