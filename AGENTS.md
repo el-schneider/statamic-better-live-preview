@@ -15,7 +15,7 @@ npm run build       # rebuild resources/dist; commit it
 
 - PHP: [Pun](https://punphp.com) formats (Pint's Laravel preset), lints and analyses (Larastan level 8 rules) from `pun.toml`. It comes from Composer (`shipfastlabs/pun`, pinned) and downloads its checksummed binary on first run.
 - JS: Vite+ (`vp`) builds, formats, lints and tests; `vue-tsc` checks types.
-- On Lerd hosts `composer` runs inside a container without Node; run `ci:check` with the host's Composer (`/usr/bin/composer ci:check`).
+- `ci:check` needs Node next to PHP. If your `composer` runs in a container without Node, run it with a Composer installed on the host.
 
 ## Contributing
 
