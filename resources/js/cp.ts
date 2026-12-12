@@ -190,12 +190,35 @@ function firstControl(root: HTMLElement): HTMLElement | null {
     return null;
 }
 
+interface Anchor {
+    /** The field id: the element's own, or the one a label is for. */
+    id: string;
+    label: boolean;
+    element: Element;
+}
+
+/** Field ids and the labels for them, in document order: one DOM pass for many lookups. */
+function fieldAnchors(): Anchor[] {
+    const anchors: Anchor[] = [];
+    for (const element of document.querySelectorAll('[id^="field_"], label[for^="field_"]')) {
+        if (element instanceof HTMLLabelElement && element.htmlFor.startsWith('field_')) {
+            anchors.push({ id: element.htmlFor, label: true, element });
+        }
+        if (element.id.startsWith('field_')) anchors.push({ id: element.id, label: false, element });
+    }
+
+    return anchors;
+}
+
 /** The field's wrapper. Statamic 6.40+ prefixes ids with the container name. */
-function fieldElement(container: PublishContainer, path: string): HTMLElement | null {
+function fieldElement(container: PublishContainer, path: string, anchors = fieldAnchors()): HTMLElement | null {
     const suffix = path.replaceAll('.', '_');
 
     for (const id of [`field_${container.name}_${suffix}`, `field_${suffix}`]) {
-        const anchor = document.querySelector(`label[for="${CSS.escape(id)}"]`) ?? document.getElementById(id);
+        const anchor = (
+            anchors.find((candidate) => candidate.id === id && candidate.label) ??
+            anchors.find((candidate) => candidate.id === id)
+        )?.element;
         const wrapper = anchor?.closest<HTMLElement>(FIELD) ?? anchor?.closest<HTMLElement>('[data-ui-input-group]');
         if (wrapper) return wrapper;
     }
@@ -204,11 +227,11 @@ function fieldElement(container: PublishContainer, path: string): HTMLElement | 
 }
 
 /** A set or grid row: found through any field inside it. */
-function rowElement(container: PublishContainer, path: string): HTMLElement | null {
+function rowElement(container: PublishContainer, path: string, anchors = fieldAnchors()): HTMLElement | null {
     const suffix = path.replaceAll('.', '_');
 
     for (const prefix of [`field_${container.name}_${suffix}_`, `field_${suffix}_`]) {
-        const inner = document.querySelector(`[id^="${CSS.escape(prefix)}"], label[for^="${CSS.escape(prefix)}"]`);
+        const inner = anchors.find((candidate) => candidate.id.startsWith(prefix))?.element;
         const row = inner?.closest<HTMLElement>('[data-type], [data-reorder-focus], tr');
         if (row) return row;
     }
@@ -360,11 +383,15 @@ function pathAt(target: Element, ref: string, paths: string[]): string | null {
     const container = containerFor(ref);
     if (!container || !target.closest('.live-preview, [data-ui-input-group]')) return null;
 
+    const anchors = fieldAnchors();
     const elements = new Map<Element, string>();
     for (const path of paths) {
         const resolved = resolvePath(container.values.value, path);
         const element =
-            resolved && (resolved.row ? rowElement(container, resolved.path) : fieldElement(container, resolved.path));
+            resolved &&
+            (resolved.row
+                ? rowElement(container, resolved.path, anchors)
+                : fieldElement(container, resolved.path, anchors));
         if (element && !elements.has(element)) elements.set(element, path);
     }
 
