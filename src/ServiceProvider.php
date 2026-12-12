@@ -44,6 +44,9 @@ final class ServiceProvider extends AddonServiceProvider
         $this->loadJsonTranslationsFrom(__DIR__.'/../lang');
 
         // Live Preview toolbar inputs are core's extension point; the value travels as a `live_preview` extra.
-        config(['statamic.live_preview.inputs.'.LivePreview::TOGGLE => 'better-live-preview-toggle']);
+        config([
+            'statamic.live_preview.inputs.'.LivePreview::TOGGLE => 'better-live-preview-toggle',
+            'statamic.live_preview.inputs.better_live_preview_follow' => 'better-live-preview-follow-toggle',
+        ]);
     }
 }

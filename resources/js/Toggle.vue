@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Button } from '@statamic/cms/ui';
 import { onMounted, ref } from 'vue';
+import { forgetPreview } from './store';
 
 // A Live Preview toolbar input: its value travels with every preview request as the
 // `better_live_preview` extra, so switching it off also skips the work on the server.
@@ -18,6 +19,8 @@ onMounted(() => {
 function toggle() {
     enabled.value = !enabled.value;
     localStorage.setItem(storageKey, String(enabled.value));
+    // The next preview has no overlay and sends no paths.
+    if (!enabled.value) forgetPreview();
     emit('input', enabled.value);
 }
 </script>

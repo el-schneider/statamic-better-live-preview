@@ -1,6 +1,9 @@
 {
     "Click text or images in the preview to jump to their field. Hold Alt (⌥) to select the surrounding set.": "Text oder Bilder in der Vorschau anklicken, um zum Feld zu springen. Mit gedrückter Alt-Taste (⌥) das umgebende Set wählen.",
+    "Follow focus": "Fokus folgen",
     "Inspect": "Untersuchen",
     "Row :number": "Zeile :number",
+    "Scroll the preview to the field you are editing.": "Die Vorschau zum Feld scrollen, das du bearbeitest.",
+    "Show in preview": "In Vorschau zeigen",
     "This field is not in the form.": "Dieses Feld ist nicht im Formular."
 }

@@ -14,6 +14,7 @@ declare global {
     const Statamic: {
         booting(callback: () => void): void;
         $components: { register(name: string, component: unknown): void };
+        $fieldActions: { add(binding: string, action: object): void };
         $events: {
             $on(event: 'publish-container-created', callback: (container: PublishContainer) => void): void;
             $on(event: 'publish-container-destroyed', callback: (container: { name: string }) => void): void;

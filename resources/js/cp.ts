@@ -5,7 +5,9 @@
  * The overlay talks to the window that frames it. In the pop-out preview that is a separate
  * CP window without the form, so messages hop between windows over a BroadcastChannel.
  */
+import FollowToggle from './FollowToggle.vue';
 import { resolvePath } from './resolve';
+import { forgetPreview, preview } from './store';
 import Toggle from './Toggle.vue';
 import type { Body, FrameMessage, ParentMessage } from './types';
 
@@ -13,6 +15,8 @@ type ToFrame = Body<ParentMessage>;
 type Relay = { to: 'editor'; message: FrameMessage } | { to: 'frame'; message: ToFrame };
 
 const SOURCE = 'statamic-better-live-preview';
+/** A publish field's root. Inputs have an inner `[data-ui-input-group]` without the field header. */
+const FIELD = '[data-ui-input-group]:has(> [data-ui-field-header])';
 // In order of preference, as in core's reveal: text controls before buttons.
 const FOCUSABLE = [
     'input:not([type="hidden"]):not([disabled]):not(.sr-only)',
@@ -32,6 +36,8 @@ let frame: { window: Window; origin: string; ref: string; paths: string[] } | nu
 
 Statamic.booting(() => {
     Statamic.$components.register('better-live-preview-toggle', Toggle);
+    Statamic.$components.register('better-live-preview-follow-toggle', FollowToggle);
+    registerFieldActions();
     Statamic.$events.$on('publish-container-created', (container) => containers.set(container.name, container));
     Statamic.$events.$on('publish-container-destroyed', ({ name }) => containers.delete(name));
 });
@@ -90,6 +96,7 @@ function handle(message: FrameMessage, local: boolean): boolean {
         // The frame lives in the pop-out window; remember what it shows for reverse hovering.
         frame = { window: window, origin: '', ref: message.ref, paths: message.paths };
     }
+    if (message.type === 'ready') remember(container, message.paths);
     if (message.type === 'select') void open(container, message.path);
 
     return true;
@@ -146,8 +153,7 @@ async function open(container: PublishContainer, path: string): Promise<void> {
 function ownControl(field: HTMLElement): HTMLElement | null {
     for (const selector of FOCUSABLE) {
         for (const control of field.querySelectorAll<HTMLElement>(selector)) {
-            if (control.closest('[data-ui-input-group]') !== field || control.closest('[data-ui-field-header]'))
-                continue;
+            if (control.closest(FIELD) !== field || control.closest('[data-ui-field-header]')) continue;
             if (control.checkVisibility()) return control;
         }
     }
@@ -170,8 +176,8 @@ function fieldElement(container: PublishContainer, path: string): HTMLElement | 
     const suffix = path.replaceAll('.', '_');
 
     for (const id of [`field_${container.name}_${suffix}`, `field_${suffix}`]) {
-        const anchor = document.getElementById(id) ?? document.querySelector(`label[for="${CSS.escape(id)}"]`);
-        const wrapper = anchor?.closest<HTMLElement>('[data-ui-input-group]');
+        const anchor = document.querySelector(`label[for="${CSS.escape(id)}"]`) ?? document.getElementById(id);
+        const wrapper = anchor?.closest<HTMLElement>(FIELD) ?? anchor?.closest<HTMLElement>('[data-ui-input-group]');
         if (wrapper) return wrapper;
     }
 
@@ -206,49 +212,131 @@ async function expandCollapsedSets(element: HTMLElement): Promise<void> {
     }
 }
 
-/** A short ring in the colour of the CP's focus outline, which follows the theme and dark mode. */
+/**
+ * Rings the field for a moment like core's focus outline, with a gap around the field.
+ * Constant keyframes: the ring appears and disappears without a transition.
+ */
 function flash(element: HTMLElement): void {
     const styles = getComputedStyle(element);
-    const color =
-        styles.getPropertyValue('--focus-outline-color').trim() ||
-        styles.getPropertyValue('--theme-color-ui-accent-bg').trim() ||
-        'currentColor';
-    const ring = `0 0 0 3px ${color}`;
-    const keyframes = reducedMotion.matches
-        ? [{ boxShadow: ring }, { boxShadow: ring }]
-        : [
-              { boxShadow: `0 0 0 0 transparent` },
-              { boxShadow: ring, offset: 0.15 },
-              { boxShadow: ring, offset: 0.7 },
-              { boxShadow: `0 0 0 3px transparent` },
-          ];
+    const ring = {
+        outline: `${styles.getPropertyValue('--focus-outline-width').trim() || '2px'} solid ${
+            styles.getPropertyValue('--focus-outline-color').trim() || 'currentColor'
+        }`,
+        outlineOffset: '4px',
+        borderRadius: styles.getPropertyValue('--radius-lg').trim() || '0.5rem',
+    };
 
-    element.animate(keyframes, { duration: 1400, easing: 'ease-out' });
+    element.animate([ring, ring], { duration: 1500 });
 }
 
 // --- Reverse hover -------------------------------------------------------------------------
 
-let hoverTimer = 0;
+let highlightTimer = 0;
 let highlighted: string | null = null;
+/** A field shown on purpose stays outlined until the pointer reaches another field. */
+let shown = false;
 
-document.addEventListener('pointerover', (event) => {
-    if (!frame || !(event.target instanceof Element)) return;
+/**
+ * Pointing at a field outlines it in the preview. With "Follow focus" on, focusing one
+ * (typing, tabbing, opening a set) also scrolls the preview to it. Both listen passively.
+ */
+function highlight(target: EventTarget | null, reveal: boolean, delay: number): void {
+    if (!frame || !(target instanceof Element)) return;
     // Live Preview closed: the frame is gone (a pop-out frame registers as this window).
     if (frame.window !== window && frame.window !== previewWindow()) {
         frame = null;
+        forgetPreview();
         return;
     }
 
-    const target = event.target;
-    clearTimeout(hoverTimer);
-    hoverTimer = window.setTimeout(() => {
+    clearTimeout(highlightTimer);
+    highlightTimer = window.setTimeout(() => {
         const path = frame ? pathAt(target, frame.ref, frame.paths) : null;
-        if (path === highlighted) return;
+        if (!reveal && (path === highlighted || (path === null && shown))) return;
 
         highlighted = path;
-        toFrame({ type: 'highlight', path, reveal: true });
-    }, 120);
+        shown = reveal;
+        toFrame({ type: 'highlight', path, reveal });
+    }, delay);
+}
+
+document.addEventListener('pointerover', (event) => highlight(event.target, false, 120), { passive: true });
+document.addEventListener('focusin', (event) => preview.follow && highlight(event.target, true, 150), {
+    passive: true,
 });
+
+// --- Show in preview -----------------------------------------------------------------------
+
+/** Field types whose values the preview can show; others map to their set at best. */
+const MAPPED_FIELDTYPES = [
+    'text',
+    'textarea',
+    'markdown',
+    'bard',
+    'assets',
+    'entries',
+    'terms',
+    'users',
+    'link',
+    'replicator',
+    'grid',
+    'group',
+];
+
+/** What the current preview renders, as publish form paths and row ids. */
+function remember(container: PublishContainer, paths: string[]): void {
+    forgetPreview();
+    for (const path of paths) {
+        const resolved = resolvePath(container.values.value, path);
+        if (!resolved) continue;
+        if (!preview.fields.has(resolved.path)) preview.fields.set(resolved.path, path);
+        if (resolved.row) preview.rows.set(path.split('.').at(-1)!, path);
+    }
+}
+
+// Closing Live Preview removes the frame without an event; hide the actions with it.
+setInterval(() => {
+    if (preview.fields.size && !previewFrame() && frame?.window !== window) {
+        frame = null;
+        forgetPreview();
+    }
+}, 1000);
+
+function reveal(path: string | undefined): void {
+    if (!path) return;
+
+    clearTimeout(highlightTimer);
+    highlighted = path;
+    shown = true;
+    toFrame({ type: 'highlight', path, reveal: true });
+}
+
+/** Core's field actions: a quick button in the field header and an item in its menu. */
+function registerFieldActions(): void {
+    const title = __('Show in preview');
+    const fieldPath = ({ fieldPathPrefix, handle }: { fieldPathPrefix?: string; handle: string }) =>
+        preview.fields.get(fieldPathPrefix ? `${fieldPathPrefix}.${handle}` : handle);
+    const field = {
+        title,
+        icon: 'eye',
+        quick: true,
+        visibleWhenReadOnly: true,
+        visible: fieldPath,
+        run: (payload: never) => reveal(fieldPath(payload)),
+    };
+    const rowPath = ({ values }: { values?: { _id?: string } }) =>
+        values?._id ? preview.rows.get(values._id) : undefined;
+    const set = {
+        title,
+        icon: 'eye',
+        visibleWhenReadOnly: true,
+        visible: rowPath,
+        run: (payload: never) => reveal(rowPath(payload)),
+    };
+
+    for (const type of MAPPED_FIELDTYPES) Statamic.$fieldActions.add(`${type}-fieldtype`, field);
+    Statamic.$fieldActions.add('replicator-fieldtype-set', set);
+}
 
 /** The innermost field or set under the pointer that the preview renders. */
 function pathAt(target: Element, ref: string, paths: string[]): string | null {

@@ -31,7 +31,9 @@ npm run build       # rebuild resources/dist; commit it
 - Composer refuses Statamic versions with security advisories, so `--prefer-lowest` resolves to the oldest release without one, not to the constraint's floor.
 - With the array cache (tests) or Octane, `Cache::get()` hands out the cached Live Preview item itself. `LivePreview::item()` encodes a clone, or every reload would append another payload.
 - The token handler runs for API and GraphQL requests too. Encoding is limited to routes with the `statamic.web` middleware; headless frontends get clean JSON.
-- Core's field ids are `field_<container>_<path>` since 6.40 and `field_<path>` before; `cp.ts` tries both.
+- Core's field ids are `field_<container>_<path>` since 6.40 and `field_<path>` before; `cp.ts` tries both. Inputs have their own `[data-ui-input-group]`; the field root is the one with a `[data-ui-field-header]` child (`FIELD` in `cp.ts`).
+- Core reads field actions in a computed without tracking `$fieldActions` itself. Register them in `booting`; their `visible` callbacks read the reactive `store.ts`, which is what makes them appear once a preview reports its paths.
+- Sites animate `style` and `class` attributes on every frame. The overlay's MutationObserver watches only payload and URL attributes and rescans after the page settles; Measure with a pointer sweep and long-task observer before changing the hit-testing path.
 - Bard sets don't register with `Statamic.$reveal`; `cp.ts` opens collapsed ones through their header button.
 - Replicator and grid rows carry `_id` in the publish form and `id` when processed; Bard sets `attrs.id` in both. Preview paths use these ids, so they survive reordering.
 - In tests the Stache keeps a substituted Live Preview item for the rest of the test; separate requests in production start fresh.

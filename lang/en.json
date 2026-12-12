@@ -1,6 +1,9 @@
 {
     "Click text or images in the preview to jump to their field. Hold Alt (⌥) to select the surrounding set.": "Click text or images in the preview to jump to their field. Hold Alt (⌥) to select the surrounding set.",
+    "Follow focus": "Follow focus",
     "Inspect": "Inspect",
     "Row :number": "Row :number",
+    "Scroll the preview to the field you are editing.": "Scroll the preview to the field you are editing.",
+    "Show in preview": "Show in preview",
     "This field is not in the form.": "This field is not in the form."
 }
