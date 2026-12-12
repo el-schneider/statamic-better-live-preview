@@ -3,8 +3,18 @@
 declare(strict_types=1);
 
 use ElSchneider\BetterLivePreview\ServiceProvider;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Vite;
+use Statamic\Facades\AssetContainer;
 use Statamic\Facades\Entry;
 use Statamic\Facades\Markdown;
+use Statamic\Facades\Taxonomy;
+use Statamic\Facades\Term;
+
+beforeEach(function () {
+    Storage::fake('assets', ['url' => '/assets']);
+    AssetContainer::make('assets')->disk('assets')->save();
+});
 
 /** Publish form values as the CP sends them: rows carry `_id`, Bard sets `attrs.id`. */
 function formValues(): array
@@ -69,6 +79,54 @@ it('adds the overlay and a field map with labels, sets and link targets', functi
         ->and($map['sets']['body.callout-1'])->toMatchArray(['label' => 'Callout', 'type' => 'callout', 'parent' => 'body']);
 });
 
+it('records where assets and linked pages render', function (string $link, string $url) {
+    Storage::disk('assets')->put('hero.jpg', 'image');
+    page(['title' => 'About'], 'about');
+
+    $html = livePreview(page([]), [...formValues(), 'image' => ['assets::hero.jpg'], 'cta' => $link])->getContent();
+    $map = overlayConfig($html)['map'];
+
+    expect($html)->toContain('<img class="image" src="/assets/hero.jpg"')->toContain('<a class="cta" href="'.$url.'"')
+        ->and($map['fields']['image'])->toMatchArray(['urls' => ['/assets/hero.jpg'], 'assets' => ['assets::hero.jpg']])
+        ->and($map['fields']['cta']['urls'])->toBe([$url]);
+})->with([
+    'entry' => ['entry::about-id', '/about'],
+    'external URL' => ['https://example.com/', 'https://example.com/'],
+]);
+
+it('marks new entries, which have no id yet', function () {
+    page([], 'about');
+
+    $url = $this->actingAs(editor())->postJson(cp_route('collections.entries.preview.create', ['pages', 'default']), [
+        'blueprint' => 'page',
+        'preview' => [...formValues(), 'slug' => 'new-page'],
+    ])->assertOk()->json('url');
+    $html = $this->get($url)->assertOk()->getContent();
+
+    expect(overlayConfig($html)['map']['ref'])->toBe('entry::')
+        ->and(hiddenPaths($html))->toMatchArray(['Welcome' => 'title', 'Hello there' => 'page_builder.hero-1.heading']);
+});
+
+it('marks taxonomy terms', function () {
+    Taxonomy::make('tags')->title('Tags')->save();
+    Term::make('news')->taxonomy('tags')->blueprint('tag')->dataForLocale('default', ['title' => 'News'])->save();
+
+    $url = $this->actingAs(editor())->postJson(cp_route('taxonomies.terms.preview.edit', ['tags', 'news', 'default']), [
+        'blueprint' => 'tag',
+        'preview' => ['title' => 'Latest news', 'description' => 'What happened.'],
+    ])->assertOk()->json('url');
+    $html = $this->get($url)->assertOk()->getContent();
+
+    expect(overlayConfig($html)['map']['ref'])->toBe('term::tags::news::default')
+        ->and(hiddenPaths($html))->toMatchArray(['Latest news' => 'title', 'What happened.' => 'description']);
+});
+
+it('passes the CSP nonce to the overlay script', function () {
+    Vite::useCspNonce('n0nce');
+
+    expect(livePreview(page([]), formValues())->getContent())->toContain('<script type="module" nonce="n0nce">');
+});
+
 it('changes nothing outside Live Preview', function () {
     page(formValues());
 
@@ -107,10 +165,10 @@ it('keeps the stored entry clean, also when saved after a preview', function () 
 
     livePreview($entry, formValues())->assertOk();
 
-    $stored = Entry::find('home-id');
-    $stored->merge(formValues())->save();
+    // The Stache still holds the previewed item in tests; saving it writes its data, not the preview's values.
+    Entry::find('home-id')->save();
 
-    expect(file_get_contents($stored->path()))->toContain('Hello there')->not->toMatch(HIDDEN_CHARACTERS);
+    expect(file_get_contents($entry->path()))->toContain('Saved title')->not->toMatch(HIDDEN_CHARACTERS);
 });
 
 it('does not mark values in API responses for headless previews', function () {

@@ -12,6 +12,8 @@ tabs:
           - { handle: width, field: { type: select, options: [wide, narrow] } }
           - { handle: teaser, field: { type: markdown } }
           - { handle: related, field: { type: entries, collections: [pages] } }
+          - { handle: image, field: { type: assets, container: assets, max_files: 1 } }
+          - { handle: cta, field: { type: link } }
           -
             handle: seo
             field:
