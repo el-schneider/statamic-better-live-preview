@@ -1,0 +1,9 @@
+/vendor
+/node_modules
+composer.lock
+.phpunit.cache
+.phpunit.result.cache
+/.sandboxes/
+/.worktrees/
+/notes/
+AGENTS*.local.md

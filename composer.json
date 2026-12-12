@@ -1,0 +1,84 @@
+{
+    "name": "el-schneider/statamic-better-live-preview",
+    "description": "Click anything in Statamic's Live Preview to jump to its field in the Control Panel. No template changes.",
+    "license": "MIT",
+    "keywords": [
+        "statamic",
+        "statamic-addon",
+        "live-preview",
+        "visual-editing",
+        "click-to-edit"
+    ],
+    "homepage": "https://github.com/el-schneider/statamic-better-live-preview",
+    "support": {
+        "issues": "https://github.com/el-schneider/statamic-better-live-preview/issues",
+        "source": "https://github.com/el-schneider/statamic-better-live-preview"
+    },
+    "authors": [
+        {
+            "name": "Jonas List",
+            "homepage": "https://github.com/el-schneider"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "statamic/cms": "^6.14"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^10.0 || ^11.0",
+        "pestphp/pest": "^4.3 || ^5.0",
+        "pestphp/pest-plugin-laravel": "^4.0 || ^5.0",
+        "shipfastlabs/pun": "0.4.10"
+    },
+    "autoload": {
+        "psr-4": {
+            "ElSchneider\\BetterLivePreview\\": "src"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "pixelfear/composer-dist-plugin": true,
+            "pestphp/pest-plugin": true
+        }
+    },
+    "extra": {
+        "statamic": {
+            "name": "Better Live Preview",
+            "description": "Click anything in Live Preview to jump to its field."
+        },
+        "laravel": {
+            "providers": [
+                "ElSchneider\\BetterLivePreview\\ServiceProvider"
+            ]
+        }
+    },
+    "scripts": {
+        "lint": [
+            "pun format",
+            "pun lint --fix"
+        ],
+        "lint:check": [
+            "pun format --test",
+            "pun lint"
+        ],
+        "types:check": "pun analyse",
+        "test": "pest",
+        "check": [
+            "@lint:check",
+            "@types:check",
+            "@test"
+        ],
+        "ci:check": [
+            "Composer\\Config::disableProcessTimeout",
+            "npm run check",
+            "npm run types:check",
+            "npm test",
+            "@check"
+        ]
+    }
+}
