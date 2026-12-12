@@ -1,0 +1,53 @@
+title: Page
+tabs:
+  main:
+    sections:
+      -
+        fields:
+          - { handle: title, field: { type: text } }
+          - { handle: intro, field: { type: textarea } }
+          - { handle: website, field: { type: text, input_type: url } }
+          - { handle: anchor_id, field: { type: text } }
+          - { handle: price, field: { type: text } }
+          - { handle: width, field: { type: select, options: [wide, narrow] } }
+          - { handle: teaser, field: { type: markdown } }
+          - { handle: related, field: { type: entries, collections: [pages] } }
+          -
+            handle: seo
+            field:
+              type: group
+              fields:
+                - { handle: description, field: { type: textarea, display: Description } }
+          -
+            handle: page_builder
+            field:
+              type: replicator
+              display: 'Page builder'
+              sets:
+                main:
+                  sets:
+                    hero:
+                      display: Hero
+                      fields:
+                        - { handle: heading, field: { type: text, display: Heading } }
+                    faq:
+                      display: FAQ
+                      fields:
+                        -
+                          handle: items
+                          field:
+                            type: grid
+                            display: Questions
+                            fields:
+                              - { handle: question, field: { type: text, display: Question } }
+          -
+            handle: body
+            field:
+              type: bard
+              sets:
+                main:
+                  sets:
+                    callout:
+                      display: Callout
+                      fields:
+                        - { handle: title, field: { type: text, display: Title } }

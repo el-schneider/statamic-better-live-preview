@@ -1,0 +1,79 @@
+/**
+ * Decodes the hidden payloads that src/Stega.php appends (the format of @vercel/stega's
+ * vercelStegaEncode): four U+200B, then each UTF-8 byte of a JSON value as four base-4
+ * digits written with the characters below.
+ */
+const DIGITS = ['\u200B', '\u200C', '\u200D', '\uFEFF'];
+const PREFIX = '\u200B\u200B\u200B\u200B';
+const RUN = /(?:\u200B|\u200C|\u200D|\uFEFF){8,}/g;
+
+export interface Payload {
+    path: string;
+}
+
+export interface Decoded {
+    /** The text without payloads. */
+    text: string;
+    /** Each payload with the offset in `text` where it was. */
+    payloads: { payload: Payload; offset: number }[];
+}
+
+/** Returns null when the text holds no payload, so callers leave it untouched. */
+export function decode(text: string): Decoded | null {
+    if (!text.includes(PREFIX)) return null;
+
+    const payloads: Decoded['payloads'] = [];
+    let cleaned = '';
+    let last = 0;
+
+    let stripped = false;
+
+    for (const match of text.matchAll(RUN)) {
+        const start = payloadStart(match[0]);
+        const payload = start === -1 ? null : parse(match[0].slice(start + 4));
+        // A payload that a template cut short (`truncate`, `limit`) is removed without a mapping.
+        const cut = start === -1 ? match[0].indexOf(PREFIX) : start;
+        if (cut === -1) continue;
+
+        // Run characters before the payload (say, a zero-width joiner of the text itself) stay.
+        cleaned += text.slice(last, match.index + cut);
+        if (payload) payloads.push({ payload, offset: cleaned.length });
+        last = match.index + match[0].length;
+        stripped = true;
+    }
+
+    if (!stripped) return null;
+
+    return { text: cleaned + text.slice(last), payloads };
+}
+
+/** The payload starts at a prefix that a whole number of encoded bytes follows. */
+function payloadStart(run: string): number {
+    for (let start = run.indexOf(PREFIX); start !== -1; start = run.indexOf(PREFIX, start + 1)) {
+        if ((run.length - start) % 4 === 0) return start;
+    }
+
+    return -1;
+}
+
+function parse(digits: string): Payload | null {
+    const bytes = new Uint8Array(digits.length / 4);
+
+    for (let i = 0; i < bytes.length; i++) {
+        let byte = 0;
+        for (let d = 0; d < 4; d++) byte = (byte << 2) | DIGITS.indexOf(digits[i * 4 + d]);
+        bytes[i] = byte;
+    }
+
+    try {
+        const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+
+        return isPayload(value) ? value : null;
+    } catch {
+        return null;
+    }
+}
+
+function isPayload(value: unknown): value is Payload {
+    return typeof value === 'object' && value !== null && typeof (value as Payload).path === 'string';
+}

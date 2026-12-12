@@ -1,0 +1,135 @@
+<?php
+
+declare(strict_types=1);
+
+use Statamic\Facades\Entry;
+
+/** Publish form values as the CP sends them: rows carry `_id`, Bard sets `attrs.id`. */
+function formValues(): array
+{
+    return [
+        'title' => 'Welcome',
+        'intro' => 'A short intro.',
+        'website' => 'https://example.com',
+        'anchor_id' => 'top',
+        'price' => '42',
+        'width' => 'wide',
+        'teaser' => 'Some *markdown*.',
+        'seo' => ['description' => 'Find us here'],
+        'page_builder' => [
+            ['_id' => 'hero-1', 'type' => 'hero', 'enabled' => true, 'heading' => 'Hello there'],
+            ['_id' => 'faq-1', 'type' => 'faq', 'enabled' => true, 'items' => [['_id' => 'q-1', 'question' => 'Why?']]],
+        ],
+        'body' => [
+            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'First '], ['type' => 'text', 'marks' => [['type' => 'bold']], 'text' => 'paragraph']]],
+            ['type' => 'set', 'attrs' => ['id' => 'callout-1', 'enabled' => true, 'values' => ['type' => 'callout', 'title' => 'Heads up']]],
+        ],
+    ];
+}
+
+it('marks prose with field paths that name rows by their id', function () {
+    $entry = page(['title' => 'Saved title']);
+
+    $paths = hiddenPaths(livePreview($entry, formValues())->assertOk()->getContent());
+
+    expect($paths)->toMatchArray([
+        'Welcome' => 'title',
+        'Hello there' => 'page_builder.hero-1.heading',
+        'Why?' => 'page_builder.faq-1.items.q-1.question',
+        'A short intro.' => 'intro',
+        'Find us here' => 'seo.description',
+        'paragraph' => 'body',
+        'Heads up' => 'body.callout-1.title',
+    ]);
+});
+
+it('leaves values that templates use as data alone', function () {
+    $html = livePreview(page([]), formValues())->getContent();
+
+    expect($html)
+        ->toContain('<a class="website" href="https://example.com">')
+        ->toContain('<section id="top" data-width="wide" data-price="42"></section>');
+});
+
+it('adds the overlay and a field map with labels, sets and link targets', function () {
+    page(['title' => 'About'], 'about');
+    $values = [...formValues(), 'related' => ['about-id']];
+
+    $html = livePreview(page([]), $values)->getContent();
+
+    preg_match('~<script type="application/json" id="better-live-preview-fields">(.*?)</script>~', $html, $match);
+    $map = json_decode($match[1], true);
+
+    expect($html)->toContain('<script type="module">')
+        ->and($map['ref'])->toBe('entry::home-id')
+        ->and($map['fields']['related']['urls'])->toBe(['/about'])
+        ->and($map['fields']['page_builder.hero-1.heading'])->toBe(['label' => 'Heading', 'type' => 'text', 'set' => 'page_builder.hero-1'])
+        ->and($map['sets']['page_builder.faq-1.items.q-1'])->toMatchArray(['parent' => 'page_builder.faq-1.items', 'set' => 'page_builder.faq-1'])
+        ->and($map['sets']['body.callout-1'])->toMatchArray(['label' => 'Callout', 'type' => 'callout', 'parent' => 'body']);
+});
+
+it('changes nothing outside Live Preview', function () {
+    page(formValues());
+
+    $this->get('/home')
+        ->assertOk()
+        ->assertSee('Hello there')
+        ->assertDontSee('better-live-preview-fields')
+        ->assertDontSee("\u{200B}", false);
+});
+
+it('changes nothing when the editor switches it off in the toolbar', function () {
+    $html = livePreview(page([]), formValues(), ['better_live_preview' => false])->getContent();
+
+    expect($html)->not->toMatch(HIDDEN_CHARACTERS)->not->toContain('better-live-preview-fields');
+});
+
+it('changes nothing when disabled in the config', function () {
+    config(['statamic.better-live-preview.enabled' => false]);
+
+    $html = livePreview(page([]), formValues())->getContent();
+
+    expect($html)->not->toMatch(HIDDEN_CHARACTERS)->not->toContain('better-live-preview-fields');
+});
+
+it('keeps the stored entry clean, also when saved after a preview', function () {
+    $entry = page(['title' => 'Saved title']);
+
+    livePreview($entry, formValues())->assertOk();
+
+    $stored = Entry::find('home-id');
+    $stored->merge(formValues())->save();
+
+    expect(file_get_contents($stored->path()))->toContain('Hello there')->not->toMatch(HIDDEN_CHARACTERS);
+});
+
+it('does not mark values in API responses for headless previews', function () {
+    $entry = page([]);
+
+    $token = $this->actingAs(editor())->postJson(cp_route('collections.entries.preview.edit', ['pages', $entry->id()]), [
+        'blueprint' => 'page',
+        'preview' => formValues(),
+    ])->json('token');
+
+    $this->getJson('/api/collections/pages/entries/home-id?token='.$token)
+        ->assertOk()
+        ->assertJsonPath('data.title', 'Welcome')
+        ->assertJsonPath('data.intro', 'A short intro.');
+});
+
+it('marks each value once when the preview reloads from a cache that keeps objects', function () {
+    // The array store (and Octane) returns the cached item itself, not a copy.
+    expect(config('cache.default'))->toBe('array');
+    $url = $this->actingAs(editor())->postJson(cp_route('collections.entries.preview.edit', ['pages', page([])->id()]), [
+        'blueprint' => 'page',
+        'preview' => formValues(),
+    ])->json('url');
+
+    $this->get($url);
+    $html = $this->get($url)->getContent();
+
+    preg_match('~<h2>(.*?)</h2>~u', $html, $heading);
+    $onePayload = 4 + 4 * strlen('{"path":"page_builder.hero-1.heading"}');
+
+    expect(preg_match_all(HIDDEN_CHARACTERS, $heading[1]))->toBe($onePayload);
+});

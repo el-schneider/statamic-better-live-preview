@@ -1,0 +1,8 @@
+<h1>{{ title }}</h1>
+<p class="intro">{{ intro }}</p>
+<a class="website" href="{{ website }}">Website</a>
+<section id="{{ anchor_id }}" data-width="{{ width }}" data-price="{{ price }}"></section>
+<div class="teaser">{{ teaser | markdown }}</div>
+<p class="seo">{{ seo:description }}</p>
+{{ page_builder }}<section class="{{ type }}">{{ if type == 'hero' }}<h2>{{ heading }}</h2>{{ else }}{{ items }}<p class="question">{{ question }}</p>{{ /items }}{{ /if }}</section>{{ /page_builder }}
+<article>{{ body }}{{ if type == 'text' }}{{ text }}{{ else }}<aside>{{ title }}</aside>{{ /if }}{{ /body }}</article>

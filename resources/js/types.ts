@@ -1,0 +1,50 @@
+// Shared between the preview overlay and the CP. Types only: a shared runtime module
+// would become a chunk both bundles import, and the overlay must stay one inlinable file.
+
+/** Mirrors the field map PreviewEncoder builds. Paths name rows by row id. */
+export interface FieldMap {
+    ref: string;
+    fields: Record<string, FieldInfo>;
+    sets: Record<string, SetInfo>;
+}
+
+export interface FieldInfo {
+    label: string;
+    type: string;
+    /** The innermost set (row) the field belongs to. */
+    set?: string;
+    /** Where linked items render, for matching `<a href>`, `<img src>` and the like. */
+    urls?: string[];
+    /** Asset ids (`container::path`), for matching Glide URLs. */
+    assets?: string[];
+}
+
+export interface SetInfo {
+    label: string;
+    /** The set handle; grid rows have none. */
+    type: string;
+    /** The replicator, Bard or grid field that holds the set. */
+    parent: string;
+    /** The set around that field, for nested sets. */
+    set?: string;
+}
+
+/**
+ * The Live Preview frame and the CP talk over postMessage with this protocol. The CP only
+ * accepts messages from the Live Preview iframe's window and origin; the overlay only from
+ * its parent, answering to the origin that sent `init`.
+ */
+interface Envelope {
+    source: 'statamic-better-live-preview';
+    version: 1;
+}
+
+/** Preview overlay → CP. */
+export type FrameMessage = Envelope &
+    ({ type: 'ready'; ref: string; paths: string[] } | { type: 'select'; ref: string; path: string });
+
+/** CP → preview overlay. */
+export type ParentMessage = Envelope & ({ type: 'init' } | { type: 'highlight'; path: string | null; reveal: boolean });
+
+/** A message without its envelope. */
+export type Body<Message> = Message extends unknown ? Omit<Message, keyof Envelope> : never;
