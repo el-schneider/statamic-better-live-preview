@@ -7,6 +7,7 @@ namespace ElSchneider\BetterLivePreview;
 use function filter_var;
 use function json_encode;
 use function preg_match;
+use function preg_replace;
 use function str_repeat;
 use function strlen;
 use function trim;
@@ -33,6 +34,12 @@ final class Stega
         }
 
         return $hidden;
+    }
+
+    /** Removes every payload: a prefix and the digits after it. */
+    public static function strip(string $value): string
+    {
+        return (string) preg_replace('/\x{200B}{4}[\x{200B}\x{200C}\x{200D}\x{FEFF}]*/u', '', $value);
     }
 
     /**

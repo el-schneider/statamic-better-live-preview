@@ -137,6 +137,13 @@ it('changes nothing outside Live Preview', function () {
         ->assertDontSee("\u{200B}", false);
 });
 
+it('strips the payloads from responses that get no overlay', function () {
+    $response = livePreview(page(['content_type' => 'xml']), formValues());
+
+    expect($response->headers->get('Content-Type'))->toContain('xml')
+        ->and($response->getContent())->toContain('Welcome')->not->toMatch(HIDDEN_CHARACTERS);
+});
+
 it('changes nothing when the editor switches it off in the toolbar', function () {
     $html = livePreview(page([]), formValues(), ['better_live_preview' => false])->getContent();
 

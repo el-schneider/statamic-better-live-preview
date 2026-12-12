@@ -6,6 +6,7 @@ namespace ElSchneider\BetterLivePreview\Http\Middleware;
 
 use Closure;
 use ElSchneider\BetterLivePreview\LivePreview;
+use ElSchneider\BetterLivePreview\Stega;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Vite;
@@ -25,7 +26,8 @@ use function substr_replace;
 use function trim;
 
 /**
- * Adds the overlay script and the field map to HTML pages rendered for an encoded Live Preview item.
+ * Adds the overlay script and the field map to HTML pages rendered for an encoded Live Preview
+ * item, and strips the payloads from any other response for it.
  */
 final class InjectOverlay
 {
@@ -39,13 +41,17 @@ final class InjectOverlay
         $response = $next($request);
         $preview = $request->attributes->get(LivePreview::ATTRIBUTE);
 
-        if (! is_array($preview) || ! $response instanceof Response || ! str_contains((string) $response->headers->get('Content-Type'), 'text/html')) {
+        if (! is_array($preview) || ! $response instanceof Response) {
             return $response;
         }
 
         $html = (string) $response->getContent();
+        $isHtml = str_contains((string) $response->headers->get('Content-Type'), 'text/html');
 
-        if (($position = strripos($html, '</body>')) === false) {
+        if (! $isHtml || ($position = strripos($html, '</body>')) === false) {
+            // Feeds, JSON and HTML fragments get no overlay to strip the payloads.
+            $response->setContent(Stega::strip($html));
+
             return $response;
         }
 
