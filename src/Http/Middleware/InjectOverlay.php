@@ -16,6 +16,7 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use function file_get_contents;
 use function htmlspecialchars;
 use function is_array;
+use function is_file;
 use function is_string;
 use function json_decode;
 use function json_encode;
@@ -35,6 +36,9 @@ final class InjectOverlay
 
     /** The default outline: a blue that reads on light and dark backgrounds, no halo. */
     private const OUTLINE = ['color' => '#2563eb', 'labelColor' => '#ffffff', 'offset' => 3];
+
+    /** The built overlay, read once per process: it changes only with a deployment. */
+    private static ?string $script = null;
 
     public function handle(Request $request, Closure $next): SymfonyResponse
     {
@@ -103,14 +107,18 @@ final class InjectOverlay
      */
     private static function script(): string
     {
+        if (self::$script !== null) {
+            return self::$script;
+        }
+
         $directory = __DIR__.'/../../../resources/dist/build/';
-        $manifest = json_decode((string) file_get_contents($directory.'manifest.json'), true);
+        $manifest = is_file($directory.'manifest.json') ? json_decode((string) file_get_contents($directory.'manifest.json'), true) : null;
         $file = is_array($manifest) ? ($manifest[self::ENTRY]['file'] ?? null) : null;
 
-        if (! is_string($file) || ($script = file_get_contents($directory.$file)) === false) {
+        if (! is_string($file) || ! is_file($directory.$file) || ($script = file_get_contents($directory.$file)) === false) {
             throw new RuntimeException('The Better Live Preview overlay is not built. Run `npm run build`.');
         }
 
-        return $script;
+        return self::$script = $script;
     }
 }

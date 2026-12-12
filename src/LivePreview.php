@@ -10,6 +10,8 @@ use Statamic\CP\LivePreview as CoreLivePreview;
 use Statamic\Entries\Entry;
 use Statamic\Taxonomies\LocalizedTerm;
 
+use function array_filter;
+use function array_values;
 use function in_array;
 use function is_array;
 
@@ -44,7 +46,8 @@ final class LivePreview extends CoreLivePreview
         // With a non-serializing cache store (array, Octane) the cached item is the very object
         // the CP request created, which may be the Stache's own instance. Encode a copy.
         $item = clone $item;
-        $fields = PreviewEncoder::encode($item, config('statamic.better-live-preview.ignore_handles', []));
+        $ignoredHandles = config('statamic.better-live-preview.ignore_handles');
+        $fields = PreviewEncoder::encode($item, is_array($ignoredHandles) ? array_values(array_filter($ignoredHandles, is_string(...))) : []);
         $request->attributes->set(self::ATTRIBUTE, ['item' => $item, 'fields' => $fields]);
 
         return $item;

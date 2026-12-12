@@ -209,6 +209,12 @@ it('marks each value once when the preview reloads from a cache that keeps objec
     expect(preg_match_all(HIDDEN_CHARACTERS, $heading[1]))->toBe($onePayload);
 });
 
+it('reads an emptied ignore_handles config as no handles', function () {
+    config(['statamic.better-live-preview.ignore_handles' => null]);
+
+    expect(hiddenPaths(livePreview(page([]), formValues())->assertOk()->getContent()))->toContain('title');
+});
+
 it('passes the outline style from the config to the overlay', function () {
     config(['statamic.better-live-preview.outline' => [
         'color' => 'oklch(0.6 0.2 30)',
