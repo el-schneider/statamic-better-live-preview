@@ -14,8 +14,9 @@ const LANDMARKS = new Set(['HTML', 'BODY', 'MAIN', 'HEADER', 'FOOTER', 'NAV', 'A
 const MEDIA = 'img, picture, video, svg, figure, canvas, iframe';
 const URL_ELEMENTS = 'a[href], img, source, video';
 const CONFIG = 'script[type="application/json"]#better-live-preview-config';
+const URL_ATTRIBUTES = new Set(['href', 'src', 'srcset', 'poster']);
 /** Attributes that can carry a payload or point to an asset or page. Others (style, class) change too often to watch. */
-const WATCHED_ATTRIBUTES = [...LABELLED_ATTRIBUTES, 'href', 'src', 'srcset', 'poster', 'content', 'value'];
+const WATCHED_ATTRIBUTES = [...LABELLED_ATTRIBUTES, ...URL_ATTRIBUTES, 'content', 'value'];
 
 interface Target {
     path: string;
@@ -499,21 +500,20 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     // payload or a URL trigger a rescan, batched after the page settles: sites animate
     // style and class attributes on every frame.
     let rescan = 0;
-    new MutationObserver((mutations) => {
+    const observer = new MutationObserver((mutations) => {
         if (!mutations.some(mayAddTargets)) return;
         clearTimeout(rescan);
         rescan = window.setTimeout(refresh, 100);
-    }).observe(document.documentElement, {
-        subtree: true,
-        childList: true,
-        characterData: true,
-        attributeFilter: WATCHED_ATTRIBUTES,
     });
 
     function mayAddTargets(mutation: MutationRecord): boolean {
         if (host.contains(mutation.target)) return false;
         if (mutation.type === 'characterData') return mayHavePayload((mutation.target as Text).data);
-        if (mutation.type === 'attributes') return true;
+        if (mutation.type === 'attributes') {
+            // Not the payloads that scan() strips, nor script updates to a label or a value.
+            const name = mutation.attributeName ?? '';
+            return URL_ATTRIBUTES.has(name) || mayHavePayload((mutation.target as Element).getAttribute(name) ?? '');
+        }
         if ([...mutation.addedNodes, ...mutation.removedNodes].some(holdsConfig)) return true;
 
         return [...mutation.addedNodes].some((node) =>
@@ -558,6 +558,13 @@ function start(config: OverlayConfig, configText: string | undefined): void {
 
     scan();
     announce();
+    // After the first scan, so stripping its payloads does not schedule another.
+    observer.observe(document.documentElement, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributeFilter: WATCHED_ATTRIBUTES,
+    });
 }
 
 function holdsConfig(node: Node): boolean {
