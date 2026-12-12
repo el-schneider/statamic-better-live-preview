@@ -1,0 +1,45 @@
+name: Build assets for distribution
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'resources/js/**'
+      - 'vite.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+
+jobs:
+  build-dist:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: true
+
+      # v2
+      - uses: shivammathur/setup-php@b604ade2a87db23f8871b7182e69ec5e75effb45
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      # Same dependencies as the CI build, so both produce the same files.
+      - run: composer update --no-interaction --prefer-dist --prefer-lowest
+
+      # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+
+      - run: npm ci --ignore-scripts
+
+      - run: npm run build
+
+      # v7.2.1
+      - uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c
+        with:
+          commit_message: 'chore: build assets for distribution'
+          file_pattern: 'resources/dist/**'
