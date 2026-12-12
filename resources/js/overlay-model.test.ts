@@ -79,6 +79,31 @@ describe('createUrlMatcher', () => {
         expect(match('/assets/images/team photo.jpg.webp')).toEqual([]);
         expect(match('/about-us')).toEqual([]);
     });
+
+    it('tells external and fragment links apart from the site’s pages', () => {
+        const links: FieldMap = {
+            ref: 'entry::1',
+            fields: {
+                external: {
+                    label: 'External',
+                    type: 'link',
+                    urls: ['https://example.com', 'https://other.test/about'],
+                },
+                anchor: { label: 'Anchor', type: 'link', urls: ['#contact'] },
+                mail: { label: 'Mail', type: 'link', urls: ['mailto:hi@site.test'] },
+            },
+            sets: {},
+        };
+        const matchLink = createUrlMatcher(links, 'https://site.test/page');
+
+        expect(matchLink('/')).toEqual([]);
+        expect(matchLink('/about')).toEqual([]);
+        expect(matchLink('/page')).toEqual([]);
+        expect(matchLink('https://example.com/')).toEqual(['external']);
+        expect(matchLink('https://other.test/about/')).toEqual(['external']);
+        expect(matchLink('#contact')).toEqual(['anchor']);
+        expect(matchLink('mailto:hi@site.test')).toEqual(['mail']);
+    });
 });
 
 describe('parseConfig', () => {

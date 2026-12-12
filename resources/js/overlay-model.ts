@@ -105,11 +105,21 @@ export function createUrlMatcher(map: FieldMap, base: string): (url: string) => 
     };
 }
 
+/**
+ * What a URL points to: the path on this site, the origin and path elsewhere, the whole URL for
+ * other schemes (`mailto:`), and the fragment for links within the page (`#contact`).
+ */
 function pathOf(url: string, base: string): string | null {
     try {
-        const pathname = decodeURIComponent(new URL(url, base).pathname);
+        const parsed = new URL(url, base);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return parsed.href;
 
-        return pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+        let pathname = decodeURIComponent(parsed.pathname);
+        if (pathname.length > 1) pathname = pathname.replace(/\/+$/, '');
+        const origin = parsed.origin === new URL(base).origin ? '' : parsed.origin;
+        const fragment = url.trim().startsWith('#') ? parsed.hash : '';
+
+        return origin + pathname + fragment;
     } catch {
         return null;
     }
