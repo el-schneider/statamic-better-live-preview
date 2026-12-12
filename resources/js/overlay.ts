@@ -242,18 +242,17 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     /** Unmarked images and links inside a set go to the set's assets or link fields, in document order. */
     function fieldByKind(start: Element, region: Element, set: string): Target | null {
         for (const kind of ['media', 'link'] as const) {
-            const element = start.closest(kind === 'media' ? MEDIA : 'a[href]');
+            const selector = kind === 'media' ? MEDIA : 'a[href]';
+            const element = start.closest(selector);
             if (!element || !region.contains(element)) continue;
 
             const fields = setFieldsOfKind(map, set, kind);
             if (!fields.length) continue;
 
-            const unmarked = [...region.querySelectorAll(kind === 'media' ? MEDIA : 'a[href]')].filter(
-                (candidate) =>
-                    !pathsOf(candidate).length &&
-                    !candidate.parentElement?.closest(kind === 'media' ? MEDIA : 'a[href]'),
+            const unmarked = [...region.querySelectorAll(selector)].filter(
+                (candidate) => !pathsOf(candidate).length && !candidate.parentElement?.closest(selector),
             );
-            const index = Math.max(0, unmarked.indexOf(element.parentElement?.closest(MEDIA) ?? element));
+            const index = Math.max(0, unmarked.indexOf(element.parentElement?.closest(selector) ?? element));
 
             return { path: fields[Math.min(index, fields.length - 1)], element };
         }
