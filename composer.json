@@ -1,13 +1,15 @@
 {
     "name": "el-schneider/statamic-better-live-preview",
-    "description": "Click anything in Statamic's Live Preview to jump to its field in the Control Panel. No template changes.",
+    "description": "Click anything in Statamic's Live Preview to jump to its field in the Control Panel, and back. No template changes.",
     "license": "MIT",
     "keywords": [
         "statamic",
         "statamic-addon",
+        "laravel",
         "live-preview",
         "visual-editing",
-        "click-to-edit"
+        "click-to-edit",
+        "cms"
     ],
     "homepage": "https://github.com/el-schneider/statamic-better-live-preview",
     "support": {
@@ -49,7 +51,7 @@
     "extra": {
         "statamic": {
             "name": "Better Live Preview",
-            "description": "Click anything in Live Preview to jump to its field."
+            "description": "Click anything in Live Preview to jump to its field, and back. No template changes."
         },
         "laravel": {
             "providers": [

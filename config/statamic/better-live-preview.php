@@ -9,9 +9,10 @@ return [
     | Enabled
     |--------------------------------------------------------------------------
     |
-    | Better Live Preview only ever runs inside Live Preview. Set this to false to
-    | turn it off for everyone; editors can also switch it off per browser
-    | with the toggle in the Live Preview toolbar.
+    | Better Live Preview only runs on Live Preview requests and never touches
+    | saved content, static caches or API/GraphQL responses. Set this to false
+    | to disable it for everyone; editors can also toggle Inspect per browser
+    | in the Live Preview toolbar.
     |
     */
 
@@ -22,9 +23,11 @@ return [
     | Ignored field handles
     |--------------------------------------------------------------------------
     |
-    | Text in these fields never carries a hidden marker. Add handles whose
-    | values your templates compare, slugify, count or put in attributes such
-    | as `id`, `class` or `href`. Wildcards are allowed: `seo_*`, `*_id`.
+    | Fields matching these handles never receive invisible markers. Add any
+    | field whose value your templates compare (==), count (length, word_count),
+    | hash or place in HTML attributes (id, class, href). Wildcards such as
+    | `seo_*` and `*_id` are supported. Numbers, dates, URLs, emails, paths
+    | and non-text `input_type` fields are skipped automatically.
     |
     */
 
@@ -54,12 +57,15 @@ return [
     | Outline
     |--------------------------------------------------------------------------
     |
-    | How the preview outlines the element under the pointer and labels its
-    | field. Pick a colour that stands out on your site's design. A halo
-    | colour adds a thin second line around the outline, for designs where
-    | one colour isn't enough. Colours are hex values, CSS colour functions
-    | such as `oklch(...)` or colour names; the offset is the gap between
-    | element and outline, in pixels (0–12).
+    | Controls the highlight box and field label shown in Live Preview.
+    | Colours accept hex values, CSS colour names or colour functions such as
+    | `oklch(...)`. Set `halo_color` (e.g. '#ffffff') for a thin outer border
+    | on busy backgrounds. `offset` is the gap around the element in pixels
+    | (0-12).
+    |
+    | You can also override these in your site's CSS on `better-live-preview`
+    | using `--better-live-preview-color`, `--better-live-preview-label-color`,
+    | `--better-live-preview-halo-color` and `--better-live-preview-offset`.
     |
     */
 
