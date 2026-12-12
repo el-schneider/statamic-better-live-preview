@@ -34,7 +34,9 @@ use function is_array;
 use function is_object;
 use function is_string;
 use function method_exists;
+use function preg_match;
 use function report;
+use function rtrim;
 use function trim;
 
 /**
@@ -50,6 +52,9 @@ use function trim;
  */
 final class PreviewEncoder
 {
+    /** A last Markdown line that is block syntax: a code fence, a thematic break or setext underline, a link reference definition. */
+    private const MARKDOWN_BLOCK_END = '/(?:^|\n) {0,3}(?:```|~~~|(?:[-*_][ \t]*){3,}$|(?:=+|-+)[ \t]*$|\[[^\]\n]+\]:)[^\n]*$/';
+
     /** @var array<string, FieldInfo> */
     private array $fields = [];
 
@@ -108,7 +113,9 @@ final class PreviewEncoder
             $fieldtype instanceof Replicator, $fieldtype instanceof Grid => is_array($value) ? $this->rows($fieldtype, $field, $value, $path) : $value,
             $fieldtype instanceof Group => is_array($value) ? $this->group($fieldtype->fields(), $value, $path.'.', $set) : $value,
             $fieldtype instanceof Text => in_array($field->get('input_type', 'text'), ['text', null], true) ? $this->text($field, $value, $path) : $value,
-            $fieldtype instanceof Textarea, $fieldtype instanceof Markdown => $this->text($field, $value, $path),
+            $fieldtype instanceof Textarea => $this->text($field, $value, $path),
+            // A payload after a closing fence, a rule, a setext underline or a link reference turns it into text.
+            $fieldtype instanceof Markdown => is_string($value) && preg_match(self::MARKDOWN_BLOCK_END, rtrim($value)) === 1 ? $value : $this->text($field, $value, $path),
             $fieldtype instanceof Assets, $fieldtype instanceof Relationship, $fieldtype instanceof Link => $this->targets($field, $value, $path),
             default => $value,
         };

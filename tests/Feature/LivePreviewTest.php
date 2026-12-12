@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use ElSchneider\BetterLivePreview\ServiceProvider;
 use Statamic\Facades\Entry;
+use Statamic\Facades\Markdown;
 
 /** Publish form values as the CP sends them: rows carry `_id`, Bard sets `attrs.id`. */
 function formValues(): array
@@ -168,3 +169,22 @@ it('falls back to the default outline for values that could inject CSS', functio
 
     expect($outline)->toBe(['color' => '#2563eb', 'labelColor' => '#ffffff', 'haloColor' => null, 'offset' => 3]);
 });
+
+it('marks Markdown that ends in prose', function () {
+    $html = livePreview(page([]), [...formValues(), 'teaser' => "# Title\n\nSome *markdown*."])->getContent();
+
+    expect(hiddenPaths($html))->toContain('teaser');
+});
+
+it('leaves Markdown that ends in block syntax rendering as it does without the preview', function (string $markdown) {
+    $html = livePreview(page([]), [...formValues(), 'teaser' => $markdown])->getContent();
+
+    preg_match('~<div class="teaser">(.*?)</div>~s', $html, $teaser);
+
+    expect($teaser[1])->toBe(Markdown::parse($markdown));
+})->with([
+    'closing code fence' => ["Some code:\n\n```\necho 1;\n```"],
+    'thematic break' => ["Some text.\n\n---"],
+    'setext heading' => ["A heading\n========="],
+    'link reference' => ["See [the docs][docs].\n\n[docs]: https://example.com"],
+]);
