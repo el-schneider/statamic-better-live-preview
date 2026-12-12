@@ -13,3 +13,4 @@ pun.toml            export-ignore
 tsconfig.json       export-ignore
 vite.config.ts      export-ignore
 /docs               export-ignore
+/screenshots        export-ignore
