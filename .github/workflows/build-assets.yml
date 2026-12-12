@@ -9,9 +9,15 @@ on:
       - 'package.json'
       - 'package-lock.json'
 
+# A newer push builds everything anew; two runs would race to commit.
+concurrency:
+  group: build-assets
+  cancel-in-progress: true
+
 jobs:
   build-dist:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
