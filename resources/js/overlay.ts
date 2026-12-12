@@ -4,8 +4,8 @@
  * field to open when the editor clicks. Injected only into Live Preview responses.
  */
 import { breadcrumb, createUrlMatcher, setFieldsOfKind } from './overlay-model';
-import { decode } from './stega';
-import type { Body, FieldMap, FrameMessage, ParentMessage } from './types';
+import { decode, mayHavePayload } from './stega';
+import type { Body, FrameMessage, OverlayConfig, ParentMessage } from './types';
 
 const SOURCE = 'statamic-better-live-preview';
 const HOVER_ATTRIBUTE = 'data-better-live-preview-hover';
@@ -13,13 +13,24 @@ const LABELLED_ATTRIBUTES = new Set(['alt', 'title', 'aria-label', 'placeholder'
 const LANDMARKS = new Set(['HTML', 'BODY', 'MAIN', 'HEADER', 'FOOTER', 'NAV', 'ASIDE']);
 const MEDIA = 'img, picture, video, svg, figure, canvas, iframe';
 const URL_ELEMENTS = 'a[href], img, source, video';
+/** Attributes that can carry a payload or point to an asset or page. Others (style, class) change too often to watch. */
+const WATCHED_ATTRIBUTES = [...LABELLED_ATTRIBUTES, 'href', 'src', 'srcset', 'poster', 'content', 'value'];
 
 interface Target {
     path: string;
     element: Element;
 }
 
-function start(map: FieldMap): void {
+/** What the overlay draws for the current target, so moves within it cost nothing. */
+interface Drawn {
+    target: Target;
+    /** Ancestors that clip the target (overflow other than visible), read once per target. */
+    clips: Element[];
+    chipWidth: number;
+    chipHeight: number;
+}
+
+function start({ map, outline }: OverlayConfig): void {
     const matchUrl = createUrlMatcher(map, location.href);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -38,10 +49,13 @@ function start(map: FieldMap): void {
 
     let parentOrigin: string | null = null;
     let hovered: { element: Element; x: number; y: number } | null = null;
-    let current: Target | null = null;
+    let drawn: Drawn | null = null;
     let pinned: Target | null = null;
     let stepOut = false;
     let frame = 0;
+    /** The last hit test, reused while the pointer stays on the same element. */
+    let lastHit: { element: Element; stepOut: boolean; scans: number; target: Target | null } | null = null;
+    let scans = 0;
 
     // --- Scanning -------------------------------------------------------------------------
 
@@ -127,6 +141,7 @@ function start(map: FieldMap): void {
         }
 
         computeRegions();
+        scans++;
     }
 
     /**
@@ -248,11 +263,11 @@ function start(map: FieldMap): void {
         return [...new Set([...marks.keys(), ...links.keys()])].filter((element) => pathsOf(element).includes(path));
     }
 
-    // --- Drawing --------------------------------------------------------------------------
+    // --- Drawing -------------------------------------------------------------------------
 
     const host = document.createElement('better-live-preview');
     const shadow = host.attachShadow({ mode: 'closed' });
-    shadow.innerHTML = `<style>${STYLES}</style><div class="box" part="box"></div><div class="chip" role="status"></div>`;
+    shadow.innerHTML = `<style>${styles(outline)}</style><div class="box" hidden></div><div class="chip" role="status" hidden></div>`;
     const box = shadow.querySelector<HTMLElement>('.box')!;
     const chip = shadow.querySelector<HTMLElement>('.chip')!;
 
@@ -260,7 +275,7 @@ function start(map: FieldMap): void {
     host.setAttribute('popover', 'manual');
 
     const cursorStyle = document.createElement('style');
-    cursorStyle.textContent = `[${HOVER_ATTRIBUTE}], [${HOVER_ATTRIBUTE}] * { cursor: pointer !important; }`;
+    cursorStyle.textContent = `[${HOVER_ATTRIBUTE}] { cursor: pointer !important; }`;
 
     function mount(): void {
         if (host.isConnected) return;
@@ -271,17 +286,23 @@ function start(map: FieldMap): void {
         host.showPopover?.();
     }
 
+    /** Draws the target. Only a new target writes to the DOM; the same one only moves. */
     function show(target: Target | null): void {
-        document.querySelector(`[${HOVER_ATTRIBUTE}]`)?.removeAttribute(HOVER_ATTRIBUTE);
-        current = target;
+        if (drawn && target && drawn.target.path === target.path && drawn.target.element === target.element) {
+            return position();
+        }
+
+        drawn?.target.element.removeAttribute(HOVER_ATTRIBUTE);
 
         if (!target) {
+            drawn = null;
             box.hidden = true;
             chip.hidden = true;
             return;
         }
 
         if (!pinned) target.element.setAttribute(HOVER_ATTRIBUTE, '');
+
         const crumbs = breadcrumb(map, target.path);
         chip.replaceChildren(
             ...crumbs.flatMap((crumb, index) => {
@@ -291,63 +312,68 @@ function start(map: FieldMap): void {
                 return index ? [separator(), part] : [part];
             }),
         );
-        box.dataset.kind = target.path in map.sets ? 'set' : 'field';
+        chip.hidden = false;
+
+        // Reads for the new target, in one go: one style and layout pass per target change.
+        const style = getComputedStyle(target.element);
+        const chipRect = chip.getBoundingClientRect();
+        drawn = {
+            target,
+            clips: clippingAncestors(target.element),
+            chipWidth: chipRect.width,
+            chipHeight: chipRect.height,
+        };
+        box.style.borderRadius = style.borderRadius;
         position();
     }
 
+    /** Moves box and chip to the target's current place: reads rects first, then writes. */
     function position(): void {
-        if (!current) return;
+        if (!drawn) return;
 
-        const rect = visibleRect(current.element);
+        const rect = visibleRect(drawn.target.element, drawn.clips);
         if (!rect) {
             box.hidden = true;
             chip.hidden = true;
             return;
         }
 
+        const gap = outline.offset + 4;
+        let top = rect.top - drawn.chipHeight - gap;
+        if (top < 4) top = rect.bottom + gap;
+        if (top + drawn.chipHeight > innerHeight - 4) top = Math.max(4, rect.top + gap);
+        const left = Math.min(Math.max(rect.left - outline.offset, 4), Math.max(4, innerWidth - drawn.chipWidth - 4));
+
         box.hidden = false;
         chip.hidden = false;
-        Object.assign(box.style, {
-            transform: `translate(${rect.left}px, ${rect.top}px)`,
-            width: `${rect.width}px`,
-            height: `${rect.height}px`,
-            borderRadius: getComputedStyle(current.element).borderRadius,
-        });
-
-        const gap = 6;
-        const chipRect = chip.getBoundingClientRect();
-        let top = rect.top - chipRect.height - gap;
-        if (top < gap) top = rect.bottom + gap;
-        if (top + chipRect.height > innerHeight - gap) top = Math.max(gap, rect.top + gap);
-        const left = Math.min(Math.max(rect.left, gap), Math.max(gap, innerWidth - chipRect.width - gap));
+        box.style.transform = `translate(${rect.left}px, ${rect.top}px)`;
+        box.style.width = `${rect.width}px`;
+        box.style.height = `${rect.height}px`;
         chip.style.transform = `translate(${left}px, ${top}px)`;
     }
 
-    function pulse(): void {
-        if (reducedMotion.matches) return;
-
-        box.animate(
-            [
-                { outlineOffset: '0px', outlineWidth: '2px' },
-                { outlineOffset: '6px', outlineWidth: '4px' },
-                { outlineOffset: '0px', outlineWidth: '2px' },
-            ],
-            {
-                duration: 300,
-                easing: 'ease-out',
-            },
-        );
-    }
-
-    // --- Events ---------------------------------------------------------------------------
+    // --- Events --------------------------------------------------------------------------
 
     function update(): void {
         frame = 0;
         if (pinned) return show(pinned);
         if (!hovered || !parentOrigin) return show(null);
 
-        const targets = targetsAt(hovered.element, hovered.x, hovered.y);
-        show(targets[stepOut && targets.length > 1 ? 1 : 0] ?? null);
+        show(hitTest(hovered.element, hovered.x, hovered.y));
+    }
+
+    /** The target under the pointer; cached per element unless the element holds several fields. */
+    function hitTest(element: Element, x: number, y: number): Target | null {
+        if (lastHit && lastHit.element === element && lastHit.stepOut === stepOut && lastHit.scans === scans) {
+            return lastHit.target;
+        }
+
+        const targets = targetsAt(element, x, y);
+        const target = targets[stepOut && targets.length > 1 ? 1 : 0] ?? null;
+        // A text node with fields side by side picks by caret position, so it can't be cached.
+        lastHit = (marks.get(element)?.length ?? 0) > 1 ? null : { element, stepOut, scans, target };
+
+        return target;
     }
 
     function schedule(): void {
@@ -412,14 +438,19 @@ function start(map: FieldMap): void {
             event.stopImmediatePropagation();
             pinned = null;
             show(target);
-            pulse();
             send({ type: 'select', ref: map.ref, path: target.path });
         },
         true,
     );
 
-    addEventListener('scroll', () => current && requestAnimationFrame(position), { capture: true, passive: true });
-    addEventListener('resize', () => current && requestAnimationFrame(position), { passive: true });
+    // Scrolling and resizing only move what is drawn, once per frame.
+    let reposition = 0;
+    const schedulePosition = () => {
+        if (drawn) reposition ||= requestAnimationFrame(() => ((reposition = 0), position()));
+    };
+    addEventListener('scroll', schedulePosition, { capture: true, passive: true });
+    addEventListener('resize', schedulePosition, { passive: true });
+    new ResizeObserver(schedulePosition).observe(document.documentElement);
 
     addEventListener('message', (event: MessageEvent<ParentMessage>) => {
         if (event.source !== window.parent || event.data?.source !== SOURCE || event.data.version !== 1) return;
@@ -431,9 +462,10 @@ function start(map: FieldMap): void {
         }
 
         if (event.data.type === 'highlight' && event.origin === parentOrigin) {
-            const element = event.data.path ? elementsFor(event.data.path)[0] : undefined;
+            const elements = event.data.path ? elementsFor(event.data.path) : [];
+            const element = elements.find((candidate) => candidate.checkVisibility()) ?? elements[0];
             pinned = element && event.data.path ? { path: event.data.path, element } : null;
-            if (pinned && event.data.reveal && !visibleRect(pinned.element, true)) {
+            if (pinned && event.data.reveal && !visibleRect(pinned.element, clippingAncestors(pinned.element), true)) {
                 pinned.element.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
             }
             update();
@@ -445,19 +477,36 @@ function start(map: FieldMap): void {
             window.parent.postMessage({ source: SOURCE, version: 1, ...message } satisfies FrameMessage, parentOrigin);
     }
 
-    // Frameworks and morphing refreshes add content later; rescan once per frame.
+    // Frameworks and morphing refreshes add content later. Only changes that can bring a
+    // payload or a URL trigger a rescan, batched after the page settles: sites animate
+    // style and class attributes on every frame.
     let rescan = 0;
     new MutationObserver((mutations) => {
-        if (mutations.every((mutation) => mutation.attributeName === HOVER_ATTRIBUTE || host.contains(mutation.target)))
-            return;
-        rescan ||= requestAnimationFrame(() => {
-            rescan = 0;
+        if (!mutations.some(mayAddTargets)) return;
+        clearTimeout(rescan);
+        rescan = window.setTimeout(() => {
             scan();
             schedule();
-        });
-    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+        }, 100);
+    }).observe(document.documentElement, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributeFilter: WATCHED_ATTRIBUTES,
+    });
 
-    new ResizeObserver(() => current && requestAnimationFrame(position)).observe(document.documentElement);
+    function mayAddTargets(mutation: MutationRecord): boolean {
+        if (host.contains(mutation.target)) return false;
+        if (mutation.type === 'characterData') return mayHavePayload((mutation.target as Text).data);
+        if (mutation.type === 'attributes') return true;
+
+        return [...mutation.addedNodes].some((node) =>
+            node instanceof Element
+                ? node !== host &&
+                  (mayHavePayload(node.outerHTML) || node.matches(URL_ELEMENTS) || !!node.querySelector(URL_ELEMENTS))
+                : mayHavePayload(node.textContent ?? ''),
+        );
+    }
 
     scan();
 
@@ -488,23 +537,31 @@ function commonAncestor(elements: Element[]): Element {
     return ancestor;
 }
 
-/** The element's box clipped by its scroll containers and the viewport; null when nothing shows. */
-function visibleRect(element: Element, fully = false): DOMRect | null {
-    const rect = element.getBoundingClientRect();
-    let { left, top, right, bottom } = rect;
-
+/** Ancestors whose overflow clips the element. */
+function clippingAncestors(element: Element): Element[] {
+    const clips: Element[] = [];
     for (
         let parent = element.parentElement;
         parent && parent !== document.documentElement;
         parent = parent.parentElement
     ) {
         const style = getComputedStyle(parent);
-        if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
-        const clip = parent.getBoundingClientRect();
-        left = Math.max(left, clip.left);
-        top = Math.max(top, clip.top);
-        right = Math.min(right, clip.right);
-        bottom = Math.min(bottom, clip.bottom);
+        if (style.overflowX !== 'visible' || style.overflowY !== 'visible') clips.push(parent);
+    }
+    return clips;
+}
+
+/** The element's box clipped by its scroll containers and the viewport; null when nothing shows. */
+function visibleRect(element: Element, clips: Element[], fully = false): DOMRect | null {
+    const rect = element.getBoundingClientRect();
+    let { left, top, right, bottom } = rect;
+
+    for (const clip of clips) {
+        const bounds = clip.getBoundingClientRect();
+        left = Math.max(left, bounds.left);
+        top = Math.max(top, bounds.top);
+        right = Math.min(right, bounds.right);
+        bottom = Math.min(bottom, bounds.bottom);
     }
 
     left = Math.max(left, 0);
@@ -546,38 +603,50 @@ const HOST_STYLES: Record<string, string> = {
     display: 'block',
 };
 
-const STYLES = `
-    :host { all: initial; }
+function styles(outline: OverlayConfig['outline']): string {
+    return `
+    :host {
+        all: initial;
+        --outline-color: var(--better-live-preview-color, ${outline.color});
+        --label-color: var(--better-live-preview-label-color, ${outline.labelColor});
+        --outline-offset: var(--better-live-preview-offset, ${outline.offset}px);
+        --halo-color: var(--better-live-preview-halo-color, ${outline.haloColor ?? 'transparent'});
+    }
     .box, .chip { position: fixed; top: 0; left: 0; pointer-events: none; }
     .box {
         box-sizing: border-box;
-        outline: 2px solid #3b82f6;
-        box-shadow: 0 0 0 4px rgb(255 255 255 / 0.55), 0 0 0 5px rgb(15 23 42 / 0.35);
-        background: rgb(59 130 246 / 0.06);
-        transition: transform 90ms ease-out, width 90ms ease-out, height 90ms ease-out;
+        outline: 2px solid var(--outline-color);
+        outline-offset: var(--outline-offset);
     }
-    .box[data-kind='set'] { outline-style: dashed; background: rgb(59 130 246 / 0.03); }
+    .box::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        outline: 1px solid var(--halo-color);
+        outline-offset: calc(var(--outline-offset) + 2px);
+    }
     .chip {
         display: flex; gap: 0.35em; align-items: center;
-        max-width: calc(100vw - 12px);
-        padding: 3px 8px;
-        border-radius: 6px;
-        background: #0f172a;
-        color: #f8fafc;
-        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.25), 0 4px 12px rgb(0 0 0 / 0.25);
-        font: 500 12px/1.4 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+        max-width: calc(100vw - 8px);
+        padding: 2px 7px;
+        border-radius: 4px;
+        background: var(--outline-color);
+        color: var(--label-color);
+        font: 500 12px/1.5 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
         letter-spacing: 0;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        transition: transform 90ms ease-out;
     }
-    .chip .separator { opacity: 0.5; }
+    .chip .separator { opacity: 0.7; }
     .chip .current { font-weight: 650; }
     [hidden] { display: none !important; }
-    @media (prefers-reduced-motion: reduce) { .box, .chip { transition: none; } }
 `;
+}
 
-const map = JSON.parse(document.getElementById('better-live-preview-fields')?.textContent ?? 'null') as FieldMap | null;
+const config = JSON.parse(
+    document.getElementById('better-live-preview-config')?.textContent ?? 'null',
+) as OverlayConfig | null;
 
-if (map && window.parent !== window) start(map);
+if (config && window.parent !== window) start(config);

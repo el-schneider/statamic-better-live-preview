@@ -80,3 +80,13 @@ function hiddenPaths(string $html): array
 
     return $paths;
 }
+
+/**
+ * @return array{map: array<string, mixed>, outline: array<string, mixed>}
+ */
+function overlayConfig(string $html): array
+{
+    preg_match('~<script type="application/json" id="better-live-preview-config">(.*?)</script>~', $html, $match);
+
+    return json_decode($match[1] ?? 'null', true, flags: JSON_THROW_ON_ERROR);
+}

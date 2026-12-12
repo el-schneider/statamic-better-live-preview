@@ -18,9 +18,14 @@ export interface Decoded {
     payloads: { payload: Payload; offset: number }[];
 }
 
+/** Whether the text may hold a payload: a quick test before decoding. */
+export function mayHavePayload(text: string): boolean {
+    return text.includes(PREFIX);
+}
+
 /** Returns null when the text holds no payload, so callers leave it untouched. */
 export function decode(text: string): Decoded | null {
-    if (!text.includes(PREFIX)) return null;
+    if (!mayHavePayload(text)) return null;
 
     const payloads: Decoded['payloads'] = [];
     let cleaned = '';

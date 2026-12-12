@@ -57,8 +57,7 @@ it('adds the overlay and a field map with labels, sets and link targets', functi
 
     $html = livePreview(page([]), $values)->getContent();
 
-    preg_match('~<script type="application/json" id="better-live-preview-fields">(.*?)</script>~', $html, $match);
-    $map = json_decode($match[1], true);
+    $map = overlayConfig($html)['map'];
 
     expect($html)->toContain('<script type="module">')
         ->and($map['ref'])->toBe('entry::home-id')
@@ -74,14 +73,14 @@ it('changes nothing outside Live Preview', function () {
     $this->get('/home')
         ->assertOk()
         ->assertSee('Hello there')
-        ->assertDontSee('better-live-preview-fields')
+        ->assertDontSee('better-live-preview-config')
         ->assertDontSee("\u{200B}", false);
 });
 
 it('changes nothing when the editor switches it off in the toolbar', function () {
     $html = livePreview(page([]), formValues(), ['better_live_preview' => false])->getContent();
 
-    expect($html)->not->toMatch(HIDDEN_CHARACTERS)->not->toContain('better-live-preview-fields');
+    expect($html)->not->toMatch(HIDDEN_CHARACTERS)->not->toContain('better-live-preview-config');
 });
 
 it('changes nothing when disabled in the config', function () {
@@ -89,7 +88,7 @@ it('changes nothing when disabled in the config', function () {
 
     $html = livePreview(page([]), formValues())->getContent();
 
-    expect($html)->not->toMatch(HIDDEN_CHARACTERS)->not->toContain('better-live-preview-fields');
+    expect($html)->not->toMatch(HIDDEN_CHARACTERS)->not->toContain('better-live-preview-config');
 });
 
 it('keeps the stored entry clean, also when saved after a preview', function () {
@@ -132,4 +131,30 @@ it('marks each value once when the preview reloads from a cache that keeps objec
     $onePayload = 4 + 4 * strlen('{"path":"page_builder.hero-1.heading"}');
 
     expect(preg_match_all(HIDDEN_CHARACTERS, $heading[1]))->toBe($onePayload);
+});
+
+it('passes the outline style from the config to the overlay', function () {
+    config(['statamic.better-live-preview.outline' => [
+        'color' => 'oklch(0.6 0.2 30)',
+        'label_color' => '#000',
+        'halo_color' => 'white',
+        'offset' => 6,
+    ]]);
+
+    $outline = overlayConfig(livePreview(page([]), formValues())->getContent())['outline'];
+
+    expect($outline)->toBe(['color' => 'oklch(0.6 0.2 30)', 'labelColor' => '#000', 'haloColor' => 'white', 'offset' => 6]);
+});
+
+it('falls back to the default outline for values that could inject CSS', function () {
+    config(['statamic.better-live-preview.outline' => [
+        'color' => 'red; } body { display: none',
+        'label_color' => 'url(https://example.com/x.png)',
+        'halo_color' => '#fff;}',
+        'offset' => 400,
+    ]]);
+
+    $outline = overlayConfig(livePreview(page([]), formValues())->getContent())['outline'];
+
+    expect($outline)->toBe(['color' => '#2563eb', 'labelColor' => '#ffffff', 'haloColor' => null, 'offset' => 3]);
 });

@@ -49,4 +49,25 @@ return [
         'og_*',
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Outline
+    |--------------------------------------------------------------------------
+    |
+    | How the preview outlines the element under the pointer and labels its
+    | field. Pick a colour that stands out on your site's design. A halo
+    | colour adds a thin second line around the outline, for designs where
+    | one colour isn't enough. Colours are hex values, CSS colour functions
+    | such as `oklch(...)` or colour names; the offset is the gap between
+    | element and outline, in pixels (0–12).
+    |
+    */
+
+    'outline' => [
+        'color' => '#2563eb',
+        'label_color' => '#ffffff',
+        'halo_color' => null,
+        'offset' => 3,
+    ],
+
 ];
