@@ -440,6 +440,12 @@ function start(config: OverlayConfig, configText: string | undefined): void {
         }
     });
 
+    // Alt released outside the frame sends no keyup here.
+    addEventListener('blur', () => {
+        stepOut = false;
+        schedule();
+    });
+
     // Capture phase, so links, buttons and the site's own handlers never see the click.
     addEventListener(
         'click',
