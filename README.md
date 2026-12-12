@@ -1,8 +1,8 @@
-# Better Live Preview
+# ![Better Live Preview](docs/blp_banner.png)
 
 > Click anything in Statamic's Live Preview to jump to its field in the Control Panel, and back. Works with your existing templates: no tags, no attributes, no template changes.
 
-![Better Live Preview](docs/demo.gif)
+![Click a heading in Live Preview to focus its field in the Control Panel.](docs/demo.gif)
 
 ## Installation
 
