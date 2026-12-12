@@ -13,7 +13,11 @@ import Toggle from './Toggle.vue';
 import type { Body, FrameMessage, ParentMessage } from './types';
 
 type ToFrame = Body<ParentMessage>;
-type Relay = { to: 'editor'; message: FrameMessage } | { to: 'frame'; message: ToFrame };
+/** Between the windows of one browser, which may edit several items at once: frame messages name their item. */
+type Relay =
+    | { to: 'editor'; message: FrameMessage }
+    | { to: 'frame'; ref: string; message: ToFrame }
+    | { to: 'closed'; ref: string };
 
 const SOURCE = 'statamic-better-live-preview';
 /** A publish field's root. Inputs have an inner `[data-ui-input-group]` without the field header. */
@@ -40,7 +44,11 @@ Statamic.booting(() => {
     Statamic.$components.register('better-live-preview-follow-toggle', FollowToggle);
     registerFieldActions();
     Statamic.$events.$on('publish-container-created', (container) => containers.set(container.name, container));
-    Statamic.$events.$on('publish-container-destroyed', ({ name }) => containers.delete(name));
+    Statamic.$events.$on('publish-container-destroyed', ({ name }) => {
+        containers.delete(name);
+        // Leaving the item (Inertia navigation) takes its preview along.
+        if (frame && !containerFor(frame.ref)) closePreview();
+    });
 });
 
 addEventListener('message', (event: MessageEvent<unknown>) => {
@@ -60,8 +68,17 @@ addEventListener('message', (event: MessageEvent<unknown>) => {
 });
 
 channel?.addEventListener('message', ({ data }: MessageEvent<Relay>) => {
-    if (data.to === 'frame') postToOwnFrame(data.message);
+    if (data.to === 'frame') postToOwnFrame(data.message, data.ref);
     if (data.to === 'editor') handle(data.message, false);
+    // The pop-out window closed: its frame was registered as this window.
+    if (data.to === 'closed' && frame?.window === window && frame.ref === data.ref) closePreview();
+});
+
+// A pop-out window has no form for its frame. Closing it (or popping back in) ends that preview.
+addEventListener('pagehide', () => {
+    if (frame && frame.window !== window && !containerFor(frame.ref)) {
+        channel?.postMessage({ to: 'closed', ref: frame.ref } satisfies Relay);
+    }
 });
 
 function previewFrame(): HTMLIFrameElement | null {
@@ -77,11 +94,13 @@ function toEditor(message: FrameMessage): void {
 }
 
 function toFrame(message: ToFrame): void {
-    if (!postToOwnFrame(message)) channel?.postMessage({ to: 'frame', message } satisfies Relay);
+    if (frame && !postToOwnFrame(message, frame.ref)) {
+        channel?.postMessage({ to: 'frame', ref: frame.ref, message } satisfies Relay);
+    }
 }
 
-function postToOwnFrame(message: ToFrame): boolean {
-    if (!frame || frame.window !== previewWindow()) return false;
+function postToOwnFrame(message: ToFrame, ref: string): boolean {
+    if (!frame || frame.ref !== ref || frame.window !== previewWindow()) return false;
 
     frame.window.postMessage({ source: SOURCE, version: 1, ...message } satisfies ParentMessage, frame.origin);
     return true;
@@ -243,11 +262,7 @@ let shown = false;
 function highlight(target: EventTarget | null, reveal: boolean, delay: number): void {
     if (!frame || !(target instanceof Element)) return;
     // Live Preview closed: the frame is gone (a pop-out frame registers as this window).
-    if (frame.window !== window && frame.window !== previewWindow()) {
-        frame = null;
-        forgetPreview();
-        return;
-    }
+    if (frame.window !== window && frame.window !== previewWindow()) return closePreview();
 
     clearTimeout(highlightTimer);
     highlightTimer = window.setTimeout(() => {
@@ -296,11 +311,13 @@ function remember(container: PublishContainer, paths: string[]): void {
 
 // Closing Live Preview removes the frame without an event; hide the actions with it.
 setInterval(() => {
-    if (preview.fields.size && !previewFrame() && frame?.window !== window) {
-        frame = null;
-        forgetPreview();
-    }
+    if (preview.fields.size && !previewFrame() && frame?.window !== window) closePreview();
 }, 1000);
+
+function closePreview(): void {
+    frame = null;
+    forgetPreview();
+}
 
 function reveal(path: string | undefined): void {
     if (!path) return;
