@@ -1,4 +1,4 @@
-# ![Better Live Preview](docs/blp_banner.png)
+# Better Live Preview
 
 > Click anything in Statamic's Live Preview to jump to its field in the Control Panel, and back. Works with your existing templates: no tags, no attributes, no template changes.
 
