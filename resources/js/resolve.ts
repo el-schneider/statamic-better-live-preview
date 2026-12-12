@@ -33,7 +33,7 @@ export function resolvePath(values: unknown, path: string): Resolved | null {
             } else {
                 current = item;
             }
-        } else if (isRecord(current) && segment in current) {
+        } else if (isRecord(current) && Object.hasOwn(current, segment)) {
             resolved.push(segment);
             current = current[segment];
         } else {

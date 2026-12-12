@@ -1,4 +1,4 @@
-import type { FieldInfo, FieldMap, OverlayConfig, SetInfo } from './types';
+import type { FieldMap, OverlayConfig, ParentMessage } from './types';
 
 /** InjectOverlay's colour pattern: the outline values end up in a stylesheet. */
 const COLOR =
@@ -28,6 +28,11 @@ export function parseConfig(text: string | null | undefined): OverlayConfig | nu
     return value as unknown as OverlayConfig;
 }
 
+/** Paths come from the page; `toString` must not find Object.prototype's. */
+function own<T>(record: Record<string, T>, key: string): T | undefined {
+    return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -35,17 +40,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Labels from the outermost field down to the target: `Page builder › Article › Title`. */
 export function breadcrumb(map: FieldMap, path: string): string[] {
     const parts: string[] = [];
-    let set: SetInfo | undefined = map.sets[path];
-    let field: FieldInfo | undefined = set ? undefined : map.fields[path];
+    let set = own(map.sets, path);
+    let field = set ? undefined : own(map.fields, path);
 
     while (set || field) {
         if (set) {
             parts.unshift(set.label);
-            field = map.fields[set.parent];
+            field = own(map.fields, set.parent);
             set = undefined;
         } else if (field) {
             parts.unshift(field.label);
-            set = field.set ? map.sets[field.set] : undefined;
+            set = field.set ? own(map.sets, field.set) : undefined;
             field = undefined;
         }
     }
@@ -130,4 +135,16 @@ function fromBase64Url(segment: string): string | null {
     } catch {
         return null;
     }
+}
+
+/** Only the parent window can post here, but the parent may not be the CP. */
+export function isParentMessage(data: unknown): data is ParentMessage {
+    if (!isRecord(data) || data.source !== 'statamic-better-live-preview' || data.version !== 1) return false;
+
+    return (
+        data.type === 'init' ||
+        (data.type === 'highlight' &&
+            (data.path === null || typeof data.path === 'string') &&
+            typeof data.reveal === 'boolean')
+    );
 }

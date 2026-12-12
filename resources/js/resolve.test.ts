@@ -55,4 +55,9 @@ describe('resolvePath', () => {
         expect(resolvePath(values, 'page_builder.gone.heading')).toBeNull();
         expect(resolvePath(values, 'missing')).toBeNull();
     });
+
+    it('ignores inherited keys', () => {
+        expect(resolvePath(values, 'constructor')).toBeNull();
+        expect(resolvePath(values, 'seo.toString')).toBeNull();
+    });
 });

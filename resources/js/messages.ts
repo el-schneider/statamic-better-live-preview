@@ -1,0 +1,16 @@
+import type { FrameMessage } from './types';
+
+/** Any page the preview frame navigates to can post to the CP; only well-formed messages count. */
+export function isFrameMessage(data: unknown): data is FrameMessage {
+    if (typeof data !== 'object' || data === null) return false;
+    const message = data as Record<string, unknown>;
+    if (message.source !== 'statamic-better-live-preview' || message.version !== 1) return false;
+    if (typeof message.ref !== 'string') return false;
+
+    return (
+        (message.type === 'ready' &&
+            Array.isArray(message.paths) &&
+            message.paths.every((path) => typeof path === 'string')) ||
+        (message.type === 'select' && typeof message.path === 'string')
+    );
+}

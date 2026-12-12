@@ -3,9 +3,9 @@
  * strips them from the DOM, maps elements and set regions to fields, and tells the CP which
  * field to open when the editor clicks. Injected only into Live Preview responses.
  */
-import { breadcrumb, createUrlMatcher, parseConfig, setFieldsOfKind } from './overlay-model';
+import { breadcrumb, createUrlMatcher, isParentMessage, parseConfig, setFieldsOfKind } from './overlay-model';
 import { decode, mayHavePayload } from './stega';
-import type { Body, FrameMessage, OverlayConfig, ParentMessage } from './types';
+import type { Body, FrameMessage, OverlayConfig } from './types';
 
 const SOURCE = 'statamic-better-live-preview';
 const HOVER_ATTRIBUTE = 'data-better-live-preview-hover';
@@ -61,7 +61,7 @@ function start({ map, outline }: OverlayConfig): void {
 
     function mark(element: Element, paths: string[], into = marks): void {
         const existing = into.get(element) ?? [];
-        const added = paths.filter((path) => !existing.includes(path) && path in map.fields);
+        const added = paths.filter((path) => !existing.includes(path) && Object.hasOwn(map.fields, path));
         // Payloads cut short by a template (`truncate`) leave nothing to mark.
         if (added.length) into.set(element, [...existing, ...added]);
     }
@@ -173,7 +173,7 @@ function start({ map, outline }: OverlayConfig): void {
             let region = commonAncestor(own.map(([element]) => element));
             if (LANDMARKS.has(region.tagName) || !holdsOnly(path, region)) continue;
 
-            if (path in map.sets) {
+            if (Object.hasOwn(map.sets, path)) {
                 while (
                     region.parentElement &&
                     !LANDMARKS.has(region.parentElement.tagName) &&
@@ -205,7 +205,7 @@ function start({ map, outline }: OverlayConfig): void {
             }
 
             for (const path of regions.get(element) ?? []) {
-                if (path in map.sets && !targets.length) {
+                if (Object.hasOwn(map.sets, path) && !targets.length) {
                     const field = fieldByKind(start, element, path);
                     if (field) add(field.path, field.element);
                 }
@@ -463,16 +463,18 @@ function start({ map, outline }: OverlayConfig): void {
     addEventListener('resize', schedulePosition, { passive: true });
     new ResizeObserver(schedulePosition).observe(document.documentElement);
 
-    addEventListener('message', (event: MessageEvent<ParentMessage>) => {
-        if (event.source !== window.parent || event.data?.source !== SOURCE || event.data.version !== 1) return;
+    addEventListener('message', (event: MessageEvent<unknown>) => {
+        if (event.source !== window.parent || event.origin === 'null' || !isParentMessage(event.data)) return;
+        // The first `init` names the CP's origin; later messages must come from it.
+        if (parentOrigin === null && event.data.type === 'init') parentOrigin = event.origin;
+        if (event.origin !== parentOrigin) return;
 
         if (event.data.type === 'init') {
-            parentOrigin = event.origin;
             mount();
             return;
         }
 
-        if (event.data.type === 'highlight' && event.origin === parentOrigin) {
+        if (event.data.type === 'highlight') {
             const elements = event.data.path ? elementsFor(event.data.path) : [];
             const element = elements.find((candidate) => candidate.checkVisibility()) ?? elements[0];
             pinned = element && event.data.path ? { path: event.data.path, element } : null;

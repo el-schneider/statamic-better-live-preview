@@ -6,6 +6,7 @@
  * CP window without the form, so messages hop between windows over a BroadcastChannel.
  */
 import FollowToggle from './FollowToggle.vue';
+import { isFrameMessage } from './messages';
 import { resolvePath } from './resolve';
 import { forgetPreview, preview } from './store';
 import Toggle from './Toggle.vue';
@@ -42,12 +43,11 @@ Statamic.booting(() => {
     Statamic.$events.$on('publish-container-destroyed', ({ name }) => containers.delete(name));
 });
 
-addEventListener('message', (event: MessageEvent<FrameMessage>) => {
+addEventListener('message', (event: MessageEvent<unknown>) => {
     const iframe = previewFrame();
-    if (event.data?.source !== SOURCE || event.data.version !== 1 || !iframe || event.source !== iframe.contentWindow)
-        return;
+    if (!iframe || event.source !== iframe.contentWindow || !isFrameMessage(event.data)) return;
     // The frame may have navigated away from the preview target, e.g. through a link.
-    if (event.origin !== new URL(iframe.src, location.href).origin) return;
+    if (event.origin === 'null' || event.origin !== new URL(iframe.src, location.href).origin) return;
 
     const source = event.source as Window;
 

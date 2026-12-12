@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { breadcrumb, createUrlMatcher, parseConfig, setFieldsOfKind } from './overlay-model';
+import { breadcrumb, createUrlMatcher, isParentMessage, parseConfig, setFieldsOfKind } from './overlay-model';
 import type { FieldMap } from './types';
 
 const map: FieldMap = {
@@ -43,6 +43,10 @@ describe('breadcrumb', () => {
             'Title',
         ]);
         expect(breadcrumb(map, 'page_builder.a')).toEqual(['Page builder', 'Teasers']);
+    });
+
+    it('knows no inherited keys', () => {
+        expect(breadcrumb(map, 'toString')).toEqual([]);
     });
 });
 
@@ -96,5 +100,22 @@ describe('parseConfig', () => {
         expect(parseConfig(JSON.stringify({ map, outline: { ...outline, color } }))).toBeNull();
         expect(parseConfig(JSON.stringify({ map, outline: { ...outline, haloColor: 'red; }' } }))).toBeNull();
         expect(parseConfig(JSON.stringify({ map, outline: { ...outline, offset: '3px; }' } }))).toBeNull();
+    });
+});
+
+describe('isParentMessage', () => {
+    const envelope = { source: 'statamic-better-live-preview', version: 1 };
+
+    it('accepts what the CP sends', () => {
+        expect(isParentMessage({ ...envelope, type: 'init' })).toBe(true);
+        expect(isParentMessage({ ...envelope, type: 'highlight', path: 'title', reveal: false })).toBe(true);
+        expect(isParentMessage({ ...envelope, type: 'highlight', path: null, reveal: true })).toBe(true);
+    });
+
+    it('rejects anything else', () => {
+        expect(isParentMessage('init')).toBe(false);
+        expect(isParentMessage({ ...envelope, type: 'highlight', path: ['title'], reveal: false })).toBe(false);
+        expect(isParentMessage({ ...envelope, type: 'highlight', path: 'title' })).toBe(false);
+        expect(isParentMessage({ source: 'other', version: 1, type: 'init' })).toBe(false);
     });
 });
