@@ -35,14 +35,16 @@ export function decode(text: string): Decoded | null {
 
     for (const match of text.matchAll(RUN)) {
         const start = payloadStart(match[0]);
-        const payload = start === -1 ? null : parse(match[0].slice(start + 4));
         // A payload that a template cut short (`truncate`, `limit`) is removed without a mapping.
         const cut = start === -1 ? match[0].indexOf(PREFIX) : start;
         if (cut === -1) continue;
 
         // Run characters before the payload (say, a zero-width joiner of the text itself) stay.
         cleaned += text.slice(last, match.index + cut);
-        if (payload) payloads.push({ payload, offset: cleaned.length });
+        for (const digits of start === -1 ? [] : splitPayloads(match[0].slice(start))) {
+            const payload = parse(digits);
+            if (payload) payloads.push({ payload, offset: cleaned.length });
+        }
         last = match.index + match[0].length;
         stripped = true;
     }
@@ -59,6 +61,24 @@ function payloadStart(run: string): number {
     }
 
     return -1;
+}
+
+/**
+ * Values side by side (`{{ a }}{{ b }}`) leave one run of payloads. Each starts with the prefix,
+ * which as an encoded byte is 0x00, and that never occurs in JSON.
+ */
+function splitPayloads(run: string): string[] {
+    const digits: string[] = [];
+    let begin = 0;
+
+    for (let at = 4; at <= run.length; at += 4) {
+        if (at === run.length || run.startsWith(PREFIX, at)) {
+            digits.push(run.slice(begin + 4, at));
+            begin = at;
+        }
+    }
+
+    return digits;
 }
 
 function parse(digits: string): Payload | null {

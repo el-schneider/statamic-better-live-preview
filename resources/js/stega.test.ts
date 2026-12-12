@@ -1,4 +1,4 @@
-import { vercelStegaDecode } from '@vercel/stega';
+import { vercelStegaDecode, vercelStegaEncode } from '@vercel/stega';
 import { describe, expect, it } from 'vite-plus/test';
 import fixture from '../../tests/__fixtures__/stega.json';
 import { decode } from './stega';
@@ -16,6 +16,17 @@ describe('stega', () => {
         expect(decoded?.payloads).toEqual([
             { payload: fixture.payload, offset: 5 },
             { payload: fixture.payload, offset: 13 },
+        ]);
+    });
+
+    it('decodes payloads side by side, as `{{ a }}{{ b }}` renders them', () => {
+        const second = { path: 'intro' };
+        const decoded = decode(`Hello${fixture.encoded}${vercelStegaEncode(second)}!`);
+
+        expect(decoded?.text).toBe('Hello!');
+        expect(decoded?.payloads).toEqual([
+            { payload: fixture.payload, offset: 5 },
+            { payload: second, offset: 5 },
         ]);
     });
 
