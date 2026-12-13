@@ -61,8 +61,13 @@ final class InjectOverlay
 
         $nonce = Vite::cspNonce();
         $nonceAttribute = is_string($nonce) ? ' nonce="'.htmlspecialchars($nonce).'"' : '';
+        $map = [
+            'ref' => $preview['fields']['ref'],
+            'fields' => (object) $preview['fields']['fields'],
+            'sets' => (object) $preview['fields']['sets'],
+        ];
         $config = json_encode(
-            ['map' => $preview['fields'], 'outline' => self::outline(config('statamic.better-live-preview.outline'))],
+            ['map' => $map, 'outline' => self::outline(config('statamic.better-live-preview.outline'))],
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
         );
 

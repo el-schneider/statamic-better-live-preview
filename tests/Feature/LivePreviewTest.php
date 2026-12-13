@@ -259,3 +259,9 @@ it('leaves Markdown that ends in block syntax rendering as it does without the p
     'setext heading' => ["A heading\n========="],
     'link reference' => ["See [the docs][docs].\n\n[docs]: https://example.com"],
 ]);
+
+it('encodes empty sets as a JSON object so parseConfig accepts entries without sets', function () {
+    $html = livePreview(page([]), [...formValues(), 'page_builder' => [], 'body' => []])->assertOk()->getContent();
+
+    expect($html)->toContain('"sets":{}');
+});
