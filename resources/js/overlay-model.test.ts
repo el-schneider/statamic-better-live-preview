@@ -133,12 +133,15 @@ describe('isParentMessage', () => {
 
     it('accepts what the CP sends', () => {
         expect(isParentMessage({ ...envelope, type: 'init' })).toBe(true);
+        expect(isParentMessage({ ...envelope, type: 'inspect', enabled: false })).toBe(true);
+        expect(isParentMessage({ ...envelope, type: 'inspect', enabled: true })).toBe(true);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: 'title', reveal: false })).toBe(true);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: null, reveal: true })).toBe(true);
     });
 
     it('rejects anything else', () => {
         expect(isParentMessage('init')).toBe(false);
+        expect(isParentMessage({ ...envelope, type: 'inspect', enabled: 'false' })).toBe(false);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: ['title'], reveal: false })).toBe(false);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: 'title' })).toBe(false);
         expect(isParentMessage({ source: 'other', version: 1, type: 'init' })).toBe(false);

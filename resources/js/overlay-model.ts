@@ -153,6 +153,7 @@ export function isParentMessage(data: unknown): data is ParentMessage {
 
     return (
         data.type === 'init' ||
+        (data.type === 'inspect' && typeof data.enabled === 'boolean') ||
         (data.type === 'highlight' &&
             (data.path === null || typeof data.path === 'string') &&
             typeof data.reveal === 'boolean')

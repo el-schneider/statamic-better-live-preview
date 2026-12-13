@@ -5,6 +5,7 @@
  * The overlay talks to the window that frames it. In the pop-out preview that is a separate
  * CP window without the form, so messages hop between windows over a BroadcastChannel.
  */
+import { watch } from 'vue';
 import FollowToggle from './FollowToggle.vue';
 import { isFrameMessage } from './messages';
 import { resolvePath } from './resolve';
@@ -115,8 +116,12 @@ function handle(message: FrameMessage, local: boolean): boolean {
         // The frame lives in the pop-out window; remember what it shows for reverse hovering.
         frame = { window: window, origin: '', ref: message.ref, paths: message.paths };
     }
-    if (message.type === 'ready') remember(container, message.paths);
-    if (message.type === 'select') void open(container, message.path);
+    if (message.type === 'ready') {
+        toFrame({ type: 'inspect', enabled: preview.inspect });
+        if (preview.inspect) remember(container, message.paths);
+        else forgetPreview();
+    }
+    if (message.type === 'select' && preview.inspect) void open(container, message.path);
 
     return true;
 }
@@ -298,6 +303,23 @@ function highlight(target: EventTarget | null, reveal: boolean, delay: number): 
     }, delay);
 }
 
+watch(
+    () => preview.inspect,
+    (enabled) => {
+        clearTimeout(highlightTimer);
+        if (frame && frame.window !== window && frame.window !== previewWindow()) closePreview();
+        if (!enabled) {
+            highlighted = null;
+            shown = false;
+            forgetPreview();
+        } else if (frame) {
+            const container = containerFor(frame.ref);
+            if (container) remember(container, frame.paths);
+        }
+        toFrame({ type: 'inspect', enabled });
+    },
+);
+
 document.addEventListener('pointerover', (event) => highlight(event.target, false, 120), { passive: true });
 document.addEventListener('focusin', (event) => preview.follow && highlight(event.target, true, 150), {
     passive: true,
@@ -339,6 +361,8 @@ setInterval(() => {
 
 function closePreview(): void {
     frame = null;
+    highlighted = null;
+    shown = false;
     forgetPreview();
 }
 

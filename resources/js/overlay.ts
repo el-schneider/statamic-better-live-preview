@@ -53,6 +53,7 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     let regionOf = new Map<string, Element>();
 
     let parentOrigin: string | null = null;
+    let enabled = true;
     let hovered: { element: Element; x: number; y: number } | null = null;
     let drawn: Drawn | null = null;
     let pinned: Target | null = null;
@@ -370,10 +371,23 @@ function start(config: OverlayConfig, configText: string | undefined): void {
 
     // --- Events --------------------------------------------------------------------------
 
+    function setEnabled(next: boolean): void {
+        enabled = next;
+        if (!enabled) {
+            pinned = null;
+            hovered = null;
+            show(null);
+            return;
+        }
+        if (parentOrigin) mount();
+        schedule();
+    }
+
     function update(): void {
         frame = 0;
+        if (!enabled || !parentOrigin) return show(null);
         if (pinned) return show(pinned);
-        if (!hovered || !parentOrigin) return show(null);
+        if (!hovered) return show(null);
 
         show(hitTest(hovered.element, hovered.x, hovered.y));
     }
@@ -399,7 +413,7 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     addEventListener(
         'pointermove',
         (event) => {
-            if (!(event.target instanceof Element) || event.target === host) return;
+            if (!enabled || !(event.target instanceof Element) || event.target === host) return;
             hovered = { element: event.target, x: event.clientX, y: event.clientY };
             stepOut = event.altKey;
             pinned = null;
@@ -414,7 +428,7 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     });
 
     addEventListener('focusin', (event) => {
-        if (!(event.target instanceof Element) || !parentOrigin) return;
+        if (!enabled || !(event.target instanceof Element) || !parentOrigin) return;
         const rect = event.target.getBoundingClientRect();
         hovered = { element: event.target, x: rect.left + 1, y: rect.top + 1 };
         pinned = null;
@@ -450,7 +464,7 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     addEventListener(
         'click',
         (event) => {
-            if (!parentOrigin || !(event.target instanceof Element) || event.target === host) return;
+            if (!enabled || !parentOrigin || !(event.target instanceof Element) || event.target === host) return;
 
             const targets = targetsAt(event.target, event.clientX, event.clientY);
             const target = targets[event.altKey && targets.length > 1 ? 1 : 0];
@@ -481,11 +495,17 @@ function start(config: OverlayConfig, configText: string | undefined): void {
         if (event.origin !== parentOrigin) return;
 
         if (event.data.type === 'init') {
-            mount();
+            if (enabled) mount();
+            return;
+        }
+
+        if (event.data.type === 'inspect') {
+            setEnabled(event.data.enabled);
             return;
         }
 
         if (event.data.type === 'highlight') {
+            if (!enabled) return;
             const elements = event.data.path ? elementsFor(event.data.path) : [];
             const element = elements.find((candidate) => candidate.checkVisibility()) ?? elements[0];
             pinned = element && event.data.path ? { path: event.data.path, element } : null;
@@ -539,9 +559,10 @@ function start(config: OverlayConfig, configText: string | undefined): void {
             matchUrl = createUrlMatcher(map, location.href);
             marks.clear();
             links.clear();
+            pinned = null;
         }
 
-        if (parentOrigin) mount();
+        if (parentOrigin && enabled) mount();
         scan();
         announce();
         schedule();

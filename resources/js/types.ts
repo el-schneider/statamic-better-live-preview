@@ -51,7 +51,12 @@ export type FrameMessage = Envelope &
     ({ type: 'ready'; ref: string; paths: string[] } | { type: 'select'; ref: string; path: string });
 
 /** CP → preview overlay. */
-export type ParentMessage = Envelope & ({ type: 'init' } | { type: 'highlight'; path: string | null; reveal: boolean });
+export type ParentMessage = Envelope &
+    (
+        | { type: 'init' }
+        | { type: 'inspect'; enabled: boolean }
+        | { type: 'highlight'; path: string | null; reveal: boolean }
+    );
 
 /** A message without its envelope. */
 export type Body<Message> = Message extends unknown ? Omit<Message, keyof Envelope> : never;
