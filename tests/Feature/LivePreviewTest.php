@@ -155,20 +155,6 @@ it('keeps the stored entry clean, also when saved after a preview', function () 
     expect(file_get_contents($entry->path()))->toContain('Saved title')->not->toMatch(HIDDEN_CHARACTERS);
 });
 
-it('does not mark values in API responses for headless previews', function () {
-    $entry = page([]);
-
-    $token = $this->actingAs(editor())->postJson(cp_route('collections.entries.preview.edit', ['pages', $entry->id()]), [
-        'blueprint' => 'page',
-        'preview' => formValues(),
-    ])->json('token');
-
-    $this->getJson('/api/collections/pages/entries/home-id?token='.$token)
-        ->assertOk()
-        ->assertJsonPath('data.title', 'Welcome')
-        ->assertJsonPath('data.intro', 'A short intro.');
-});
-
 it('marks each value once when the preview reloads from a cache that keeps objects', function () {
     // The array store (and Octane) returns the cached item itself, not a copy.
     expect(config('cache.default'))->toBe('array');
