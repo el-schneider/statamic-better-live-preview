@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace ElSchneider\BetterLivePreview;
 
+use ElSchneider\BetterLivePreview\Http\Middleware\EncodeLivePreview;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
+use Rebing\GraphQL\GraphQLController;
 use Statamic\Contracts\Tokens\Token;
 use Statamic\CP\LivePreview as CoreLivePreview;
 use Statamic\Entries\Entry;
 use Statamic\Taxonomies\LocalizedTerm;
 
 use function array_filter;
+use function array_intersect;
 use function array_values;
-use function in_array;
 use function is_array;
 
 /**
@@ -20,6 +23,8 @@ use function is_array;
  * handler calls item() and substitutes the result into the Stache for the current request.
  * Encoding happens on that per-request copy only, so nothing reaches storage, caches or
  * other requests.
+ *
+ * @phpstan-import-type FieldMap from PreviewEncoder
  */
 final class LivePreview extends CoreLivePreview
 {
@@ -28,6 +33,21 @@ final class LivePreview extends CoreLivePreview
 
     /** Live Preview extra (toolbar input) the CP toggle writes to. */
     public const TOGGLE = 'better_live_preview';
+
+    /**
+     * Encodes a copy: with a non-serializing cache store (array, Octane) the cached item is the
+     * very object the CP request created, which may be the Stache's own instance.
+     *
+     * @return array{Entry|LocalizedTerm, FieldMap}
+     */
+    public static function encode(Entry|LocalizedTerm $item): array
+    {
+        $item = clone $item;
+        $ignoredHandles = config('statamic.better-live-preview.ignore_handles');
+        $fields = PreviewEncoder::encode($item, is_array($ignoredHandles) ? array_values(array_filter($ignoredHandles, is_string(...))) : []);
+
+        return [$item, $fields];
+    }
 
     public function item(Token $token): mixed
     {
@@ -43,11 +63,7 @@ final class LivePreview extends CoreLivePreview
             return $item;
         }
 
-        // With a non-serializing cache store (array, Octane) the cached item is the very object
-        // the CP request created, which may be the Stache's own instance. Encode a copy.
-        $item = clone $item;
-        $ignoredHandles = config('statamic.better-live-preview.ignore_handles');
-        $fields = PreviewEncoder::encode($item, is_array($ignoredHandles) ? array_values(array_filter($ignoredHandles, is_string(...))) : []);
+        [$item, $fields] = self::encode($item);
         $request->attributes->set(self::ATTRIBUTE, ['item' => $item, 'fields' => $fields]);
 
         return $item;
@@ -59,13 +75,29 @@ final class LivePreview extends CoreLivePreview
             return false;
         }
 
-        // API and GraphQL requests also run the token handler; only HTML pages get the overlay.
-        if (! in_array('statamic.web', $request->route()?->gatherMiddleware() ?? [], true)) {
+        // API and GraphQL requests also run the token handler; their responses stay clean unless the site opts in.
+        if (! $this->encodesRoute($request->route())) {
             return false;
         }
 
         $extras = $item->getSupplement('live_preview');
 
         return ! is_array($extras) || ($extras[self::TOGGLE] ?? true) !== false;
+    }
+
+    /** Site pages, routes with the opt-in middleware and, with `headless` on, core's REST and GraphQL routes. */
+    private function encodesRoute(?Route $route): bool
+    {
+        if ($route === null) {
+            return false;
+        }
+
+        if (array_intersect(['statamic.web', EncodeLivePreview::ALIAS, EncodeLivePreview::class], $route->gatherMiddleware()) !== []) {
+            return true;
+        }
+
+        // Core finds its GraphQL route by the same action to add the token handler.
+        return config('statamic.better-live-preview.headless', false)
+            && ($route->named('statamic.api.*') || $route->getActionName() === GraphQLController::class.'@query');
     }
 }

@@ -16,29 +16,6 @@ beforeEach(function () {
     AssetContainer::make('assets')->disk('assets')->save();
 });
 
-/** Publish form values as the CP sends them: rows carry `_id`, Bard sets `attrs.id`. */
-function formValues(): array
-{
-    return [
-        'title' => 'Welcome',
-        'intro' => 'A short intro.',
-        'website' => 'https://example.com',
-        'anchor_id' => 'top',
-        'price' => '42',
-        'width' => 'wide',
-        'teaser' => 'Some *markdown*.',
-        'seo' => ['description' => 'Find us here'],
-        'page_builder' => [
-            ['_id' => 'hero-1', 'type' => 'hero', 'enabled' => true, 'heading' => 'Hello there'],
-            ['_id' => 'faq-1', 'type' => 'faq', 'enabled' => true, 'items' => [['_id' => 'q-1', 'question' => 'Why?']]],
-        ],
-        'body' => [
-            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'First '], ['type' => 'text', 'marks' => [['type' => 'bold']], 'text' => 'paragraph']]],
-            ['type' => 'set', 'attrs' => ['id' => 'callout-1', 'enabled' => true, 'values' => ['type' => 'callout', 'title' => 'Heads up']]],
-        ],
-    ];
-}
-
 it('marks prose with field paths that name rows by their id', function () {
     $entry = page(['title' => 'Saved title']);
 

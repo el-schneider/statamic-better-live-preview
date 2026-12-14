@@ -10,13 +10,28 @@ return [
     |--------------------------------------------------------------------------
     |
     | Better Live Preview only runs on Live Preview requests and never touches
-    | saved content, static caches or API/GraphQL responses. Set this to false
-    | to disable it for everyone; editors can also toggle Inspect per browser
-    | in the Live Preview toolbar.
+    | saved content, static caches or API/GraphQL responses (unless you turn
+    | on `headless` below). Set this to false to disable it for everyone;
+    | editors can also toggle Inspect per browser in the Live Preview toolbar.
     |
     */
 
     'enabled' => env('BETTER_LIVE_PREVIEW_ENABLED', true),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Headless
+    |--------------------------------------------------------------------------
+    |
+    | Adds the invisible markers to REST API and GraphQL responses for Live
+    | Preview requests (those with a Live Preview token), so a headless
+    | frontend can use click-to-edit with the npm package. Responses without
+    | a token stay clean. Your own API routes opt in with the
+    | `better-live-preview` middleware instead.
+    |
+    */
+
+    'headless' => env('BETTER_LIVE_PREVIEW_HEADLESS', false),
 
     /*
     |--------------------------------------------------------------------------
