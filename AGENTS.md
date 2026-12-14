@@ -16,12 +16,11 @@
 
 ## Gotchas
 
-- `resources/js/overlay.ts` runs in the Live Preview page and is inlined into it by `InjectOverlay`. It must not import any runtime module that `cp.ts` imports too: Rolldown would split a shared chunk and the inlined module would import a file that is not there. Share types only (`types.ts`).
+- `resources/js/overlay-inline.ts` (with `overlay.ts`) runs in the Live Preview page and is inlined into it by `InjectOverlay`. It must not import any runtime module that `cp.ts` imports too: Rolldown would split a shared chunk and the inlined module would import a file that is not there. Share types only (`types.ts`).
 - The committed build embeds the export list of `@statamic/cms`, which changes between Statamic versions. Build with the lowest dependencies, as CI does: `composer update --prefer-lowest && npm run build`, then `composer update`.
 - Composer refuses Statamic versions with security advisories, so `--prefer-lowest` resolves to the oldest release without one, not to the constraint's floor.
 - With the array cache (tests) or Octane, `Cache::get()` hands out the cached Live Preview item itself. `LivePreview::item()` encodes a clone, or every reload would append another payload.
 - The token handler runs for API and GraphQL requests too. Encoding is limited to `statamic.web` routes unless `headless` is on or the route has the `better-live-preview` middleware.
-- The npm package in `packages/live-preview` bundles `overlay.ts` and imports it at runtime, so the inline bootstrap at its bottom runs there too: it must stay a no-op without InjectOverlay's config script.
 - Core's field ids are `field_<container>_<path>` since 6.40 and `field_<path>` before; `cp.ts` tries both. Inputs have their own `[data-ui-input-group]`; the field root is the one with a `[data-ui-field-header]` child (`FIELD` in `cp.ts`).
 - Core reads field actions in a computed without tracking `$fieldActions` itself. Register them in `booting`; their `visible` callbacks read the reactive `store.ts`, which is what makes them appear once a preview reports its paths.
 - Sites animate `style` and `class` attributes on every frame. The overlay's MutationObserver watches only payload and URL attributes and rescans after the page settles; Measure with a pointer sweep and long-task observer before changing the hit-testing path.

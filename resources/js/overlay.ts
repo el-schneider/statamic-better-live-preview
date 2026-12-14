@@ -712,7 +712,7 @@ function holdsConfig(node: Node): boolean {
 }
 
 /** InjectOverlay writes the config just before </body>, after the content of the page. */
-function readConfig(): string | undefined {
+export function readConfig(): string | undefined {
     return [...document.querySelectorAll(CONFIG)].at(-1)?.textContent ?? undefined;
 }
 
@@ -839,7 +839,3 @@ function styles(outline: OverlayConfig['outline']): string {
     [hidden] { display: none !important; }
 `;
 }
-
-const config = parseConfig(readConfig());
-
-if (config && window.parent !== window) start(config);

@@ -35,7 +35,7 @@ use function trim;
  */
 final class InjectOverlay
 {
-    private const ENTRY = 'resources/js/overlay.ts';
+    private const ENTRY = 'resources/js/overlay-inline.ts';
 
     /** The default outline: a blue that reads on light and dark backgrounds, no halo. */
     private const OUTLINE = ['color' => '#2563eb', 'labelColor' => '#ffffff', 'offset' => 3];
