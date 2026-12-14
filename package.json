@@ -4,6 +4,7 @@
     "type": "module",
     "scripts": {
         "build": "vp build",
+        "build:package": "vp pack",
         "dev": "vp dev",
         "check": "vp check",
         "check:fix": "vp check --fix",

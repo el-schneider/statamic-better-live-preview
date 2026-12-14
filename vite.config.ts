@@ -15,10 +15,17 @@ export default defineConfig({
         statamic(),
     ],
     test: {
-        include: ['resources/js/**/*.test.ts'],
+        include: ['resources/js/**/*.test.ts', 'packages/*/src/**/*.test.ts'],
+    },
+    // The npm package for headless frontends; it bundles the overlay from resources/js.
+    pack: {
+        entry: { index: 'packages/live-preview/src/index.ts' },
+        outDir: 'packages/live-preview/dist',
+        platform: 'browser',
+        dts: true,
     },
     lint: {
-        ignorePatterns: ['vendor/**', 'node_modules/**', 'resources/dist/**'],
+        ignorePatterns: ['vendor/**', 'node_modules/**', 'resources/dist/**', 'packages/*/dist/**'],
         options: {
             denyWarnings: true,
             typeAware: true,
@@ -31,6 +38,13 @@ export default defineConfig({
         semi: true,
         singleAttributePerLine: false,
         htmlWhitespaceSensitivity: 'css',
-        ignorePatterns: ['.github/**', 'composer.json', 'vendor/**', 'resources/dist/**', 'tests/**'],
+        ignorePatterns: [
+            '.github/**',
+            'composer.json',
+            'vendor/**',
+            'resources/dist/**',
+            'packages/*/dist/**',
+            'tests/**',
+        ],
     },
 });
