@@ -117,7 +117,7 @@ describe('enableLivePreview', () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const onRefresh = vi.fn();
 
-        for (const cpOrigin of ['', 'cms.example.com', 'about:blank', undefined as unknown as string]) {
+        for (const cpOrigin of ['', 'cms.example.com', 'about:blank', undefined]) {
             enableLivePreview({ cpOrigin, onRefresh });
         }
         post(update);

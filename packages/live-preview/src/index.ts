@@ -18,9 +18,10 @@ export interface RefreshEvent {
 export interface LivePreviewOptions {
     /**
      * The Control Panel's origin or any URL on it, e.g. `https://cms.example.com/cp`. The page
-     * talks to no other page that frames it: the script runs for every visitor.
+     * talks to no other page that frames it: the script runs for every visitor. Required; an
+     * unset environment variable (undefined) makes enableLivePreview() warn and do nothing.
      */
-    cpOrigin: string;
+    cpOrigin: string | undefined;
     /** Refetches the content after an edit, for targets with `refresh: false`. Reloads the page when omitted. */
     onRefresh?: (event: RefreshEvent) => void | Promise<void>;
 }
