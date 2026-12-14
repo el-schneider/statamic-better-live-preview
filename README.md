@@ -57,18 +57,18 @@ For frontends that fetch content from Statamic's REST API or GraphQL and render 
     npm install @el-schneider/statamic-better-live-preview
     ```
 
-    and start it in the browser. Outside the Live Preview frame it does nothing:
+    and start it in the browser with the URL of your Statamic site. Outside the Live Preview frame it does nothing:
 
     ```js
     import { enableLivePreview } from '@el-schneider/statamic-better-live-preview';
 
-    const stop = enableLivePreview();
+    const stop = enableLivePreview({ cpOrigin: 'https://cms.example.com' });
     ```
 
-    React (any client component that renders once, e.g. in the root layout):
+    React with Vite (any client component that renders once, e.g. the root route):
 
     ```jsx
-    useEffect(() => enableLivePreview(), []);
+    useEffect(() => enableLivePreview({ cpOrigin: import.meta.env.VITE_STATAMIC_URL }), []);
     ```
 
     Next.js App Router, for a preview target with `refresh: false`:
@@ -78,23 +78,31 @@ For frontends that fetch content from Statamic's REST API or GraphQL and render 
 
     export function LivePreview() {
         const router = useRouter();
-        useEffect(() => enableLivePreview({ onRefresh: () => router.refresh() }), [router]);
+        useEffect(
+            () =>
+                enableLivePreview({
+                    cpOrigin: process.env.NEXT_PUBLIC_STATAMIC_URL,
+                    onRefresh: () => router.refresh(),
+                }),
+            [router],
+        );
         return null;
     }
     ```
 
-    Nuxt, as `plugins/live-preview.client.ts`:
+    Nuxt, as `plugins/live-preview.client.ts`, with `runtimeConfig.public.statamicUrl` set:
 
     ```ts
     export default defineNuxtPlugin((nuxtApp) => {
-        nuxtApp.hook('app:mounted', () => enableLivePreview({ onRefresh: () => refreshNuxtData() }));
+        const cpOrigin = useRuntimeConfig().public.statamicUrl;
+        nuxtApp.hook('app:mounted', () => enableLivePreview({ cpOrigin, onRefresh: () => refreshNuxtData() }));
     });
     ```
 
 Options of `enableLivePreview()`:
 
+- `cpOrigin` (required): the origin of the Control Panel or any URL on it, e.g. `'https://cms.example.com/cp'`. The page talks to no other page that frames it. Without a valid URL, it warns in the console and does nothing.
 - `onRefresh(event)`: for preview targets with `refresh: false`, Statamic posts each edit to the frame instead of reloading it. Refetch your data here; `event` has the `url` and `token`. Without it, the page reloads.
-- `cpOrigin`: the Control Panel's origin, e.g. `'https://cms.example.com'`, or an array of them. Without it, the page talks to whichever page frames it.
 
 The markers are zero-width characters at the end of text values. Use `stegaClean()` on values you compare, use as keys or slugs, or put into URLs and attributes:
 
@@ -107,6 +115,7 @@ const layout = stegaClean(entry.layout); // also cleans arrays and plain objects
 - Don't cache responses for requests with a token in your own data layer (`fetch` caches, SWR or query keys without the token, a CDN). They hold the editor's unsaved changes.
 - Server rendering works: fetch with the token on the server and in the browser, so both render the same text. The overlay leaves the page's DOM as the frontend rendered it, so hydration and re-renders are unaffected. Text copied from the preview has no markers.
 - The Control Panel sends the field map to the frame. The frontend needs no extra API access, and editors need permission to view the entry or term.
+- Images whose URL a framework or CDN rewrites (`/_next/image?url=…`) map only through their set, not by their URL.
 - Term previews over the API with the Eloquent driver need [statamic/eloquent-driver#661](https://github.com/statamic/eloquent-driver/pull/661).
 
 ## Requirements
