@@ -6,6 +6,7 @@ const envelope = { source: 'statamic-better-live-preview', version: 1 };
 describe('isFrameMessage', () => {
     it('accepts what the overlay sends', () => {
         expect(isFrameMessage({ ...envelope, type: 'ready', ref: 'entry::1', paths: ['title'] })).toBe(true);
+        expect(isFrameMessage({ ...envelope, type: 'ready', ref: '', paths: [], headless: true })).toBe(true);
         expect(isFrameMessage({ ...envelope, type: 'select', ref: 'entry::1', path: 'title' })).toBe(true);
     });
 
@@ -14,6 +15,7 @@ describe('isFrameMessage', () => {
         expect(isFrameMessage({ ...envelope, type: 'ready', ref: 1, paths: [] })).toBe(false);
         expect(isFrameMessage({ ...envelope, type: 'ready', ref: 'entry::1', paths: 'title' })).toBe(false);
         expect(isFrameMessage({ ...envelope, type: 'ready', ref: 'entry::1', paths: [{}] })).toBe(false);
+        expect(isFrameMessage({ ...envelope, type: 'ready', ref: 'entry::1', paths: [], headless: 'yes' })).toBe(false);
         expect(isFrameMessage({ ...envelope, type: 'select', ref: 'entry::1' })).toBe(false);
         expect(isFrameMessage({ ...envelope, version: 2, type: 'select', ref: 'entry::1', path: 'title' })).toBe(false);
     });

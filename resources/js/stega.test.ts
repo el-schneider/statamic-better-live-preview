@@ -14,8 +14,8 @@ describe('stega', () => {
 
         expect(decoded?.text).toBe('Hello and bye!');
         expect(decoded?.payloads).toEqual([
-            { payload: fixture.payload, offset: 5 },
-            { payload: fixture.payload, offset: 13 },
+            { payload: fixture.payload, offset: 5, rawOffset: 5 },
+            { payload: fixture.payload, offset: 13, rawOffset: 13 + fixture.encoded.length },
         ]);
     });
 
@@ -25,8 +25,8 @@ describe('stega', () => {
 
         expect(decoded?.text).toBe('Hello!');
         expect(decoded?.payloads).toEqual([
-            { payload: fixture.payload, offset: 5 },
-            { payload: second, offset: 5 },
+            { payload: fixture.payload, offset: 5, rawOffset: 5 },
+            { payload: second, offset: 5, rawOffset: 5 },
         ]);
     });
 

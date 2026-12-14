@@ -119,6 +119,18 @@ describe('parseConfig', () => {
         expect(parseConfig(JSON.stringify({ map: { ref: 'x' }, outline }))).toBeNull();
     });
 
+    it('rejects maps whose fields or sets the overlay would trip over', () => {
+        const fields = (field: unknown) => JSON.stringify({ map: { ...map, fields: { title: field } }, outline });
+
+        expect(parseConfig(fields(null))).toBeNull();
+        expect(parseConfig(fields({ label: 'Title' }))).toBeNull();
+        expect(parseConfig(fields({ label: 'Title', type: 'text', urls: '/about' }))).toBeNull();
+        expect(parseConfig(fields({ label: 'Title', type: 'text', assets: [1] }))).toBeNull();
+        expect(
+            parseConfig(JSON.stringify({ map: { ...map, sets: { a: { label: 'A', type: 'a' } } }, outline })),
+        ).toBeNull();
+    });
+
     it('rejects outline values that could leave the stylesheet', () => {
         const color = 'red}</style><img src=x onerror=alert(1)><style>';
 
@@ -130,6 +142,7 @@ describe('parseConfig', () => {
 
 describe('isParentMessage', () => {
     const envelope = { source: 'statamic-better-live-preview', version: 1 };
+    const outline = { color: '#2563eb', labelColor: '#fff', haloColor: null, offset: 3 };
 
     it('accepts what the CP sends', () => {
         expect(isParentMessage({ ...envelope, type: 'init' })).toBe(true);
@@ -137,6 +150,7 @@ describe('isParentMessage', () => {
         expect(isParentMessage({ ...envelope, type: 'inspect', enabled: true })).toBe(true);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: 'title', reveal: false })).toBe(true);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: null, reveal: true })).toBe(true);
+        expect(isParentMessage({ ...envelope, type: 'config', config: { map, outline } })).toBe(true);
     });
 
     it('rejects anything else', () => {
@@ -145,5 +159,9 @@ describe('isParentMessage', () => {
         expect(isParentMessage({ ...envelope, type: 'highlight', path: ['title'], reveal: false })).toBe(false);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: 'title' })).toBe(false);
         expect(isParentMessage({ source: 'other', version: 1, type: 'init' })).toBe(false);
+        expect(isParentMessage({ ...envelope, type: 'config' })).toBe(false);
+        expect(
+            isParentMessage({ ...envelope, type: 'config', config: { map, outline: { ...outline, color: 'red}' } } }),
+        ).toBe(false);
     });
 });

@@ -1,0 +1,135 @@
+// @vitest-environment happy-dom
+import { vercelStegaEncode } from '@vercel/stega';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { start } from './overlay';
+import type { FrameMessage, OverlayConfig } from './types';
+
+const CP = 'https://cp.test';
+const envelope = { source: 'statamic-better-live-preview', version: 1 } as const;
+const config: OverlayConfig = {
+    map: {
+        ref: 'entry::1',
+        fields: { title: { label: 'Title', type: 'text' }, intro: { label: 'Intro', type: 'textarea' } },
+        sets: {},
+    },
+    outline: { color: '#2563eb', labelColor: '#ffffff', haloColor: null, offset: 3 },
+};
+const hidden = (path: string) => vercelStegaEncode({ path });
+
+/** Messages as the CP posts them; the test window is its own parent. */
+function fromCp(data: object, origin = CP): void {
+    window.dispatchEvent(new MessageEvent('message', { data: { ...envelope, ...data }, origin, source: window }));
+}
+
+let posted: FrameMessage[];
+let stop: () => void;
+
+beforeEach(() => {
+    posted = [];
+    vi.spyOn(window, 'postMessage').mockImplementation((message: unknown) => posted.push(message as FrameMessage));
+    document.body.innerHTML = `<h1>Welcome${hidden('title')}</h1><img alt="Hero${hidden('title')}">`;
+});
+
+afterEach(() => {
+    stop();
+    vi.restoreAllMocks();
+    document.body.innerHTML = '';
+});
+
+describe('headless overlay', () => {
+    it('leaves the payloads in the DOM that the frontend rendered', () => {
+        const before = document.body.innerHTML;
+        stop = start(null, [CP]);
+
+        fromCp({ type: 'init' });
+        fromCp({ type: 'config', config });
+
+        expect(document.body.innerHTML).toBe(before);
+    });
+
+    it('asks for the config, then reports the paths the page renders', () => {
+        stop = start(null, [CP]);
+
+        expect(posted).toEqual([{ ...envelope, type: 'ready', ref: '', paths: [], headless: true }]);
+
+        fromCp({ type: 'init' });
+        fromCp({ type: 'config', config });
+
+        expect(posted.at(-1)).toEqual({
+            ...envelope,
+            type: 'ready',
+            ref: 'entry::1',
+            paths: ['title'],
+            headless: true,
+        });
+    });
+
+    it('takes no config from origins other than the CP', () => {
+        stop = start(null, [CP]);
+
+        fromCp({ type: 'init' }, 'https://evil.test');
+        fromCp({ type: 'config', config }, 'https://evil.test');
+
+        expect(posted).toHaveLength(1);
+        expect(document.querySelector('better-live-preview')).toBeNull();
+    });
+
+    it('asks again when the page renders paths the map lacks', async () => {
+        stop = start(null, [CP]);
+        fromCp({ type: 'init' });
+        fromCp({ type: 'config', config: { ...config, map: { ...config.map, fields: {} } } });
+        const count = posted.length;
+
+        // The same config again (the answer to that `ready`) changes nothing.
+        fromCp({ type: 'config', config: { ...config, map: { ...config.map, fields: {} } } });
+        expect(posted).toHaveLength(count);
+
+        document.body.append(Object.assign(document.createElement('p'), { textContent: `Intro${hidden('intro')}` }));
+        await vi.waitFor(() => expect(posted).toHaveLength(count + 1));
+    });
+
+    it('copies text without payloads', () => {
+        stop = start(null, [CP]);
+        const selection = getSelection()!;
+        selection.selectAllChildren(document.querySelector('h1')!);
+        const event = new ClipboardEvent('copy', {
+            clipboardData: new DataTransfer(),
+            bubbles: true,
+            cancelable: true,
+        });
+
+        document.dispatchEvent(event);
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(event.clipboardData?.getData('text/plain')).toBe('Welcome');
+        expect(event.clipboardData?.getData('text/html')).toBe('Welcome');
+    });
+});
+
+describe('stop', () => {
+    it('removes the overlay and stops listening', async () => {
+        const sheets = document.adoptedStyleSheets.length;
+        stop = start(null, [CP]);
+        fromCp({ type: 'init' });
+        expect(document.querySelector('better-live-preview')).not.toBeNull();
+
+        stop();
+        fromCp({ type: 'config', config });
+        document.body.append(Object.assign(document.createElement('p'), { textContent: `Intro${hidden('intro')}` }));
+        await new Promise((resolve) => setTimeout(resolve, 150));
+
+        expect(document.querySelector('better-live-preview')).toBeNull();
+        expect(document.adoptedStyleSheets).toHaveLength(sheets);
+        expect(posted).toHaveLength(1);
+    });
+});
+
+describe('inline overlay', () => {
+    it('strips the payloads that InjectOverlay’s page holds', () => {
+        stop = start(config);
+
+        expect(document.querySelector('h1')?.textContent).toBe('Welcome');
+        expect(document.querySelector('img')?.getAttribute('alt')).toBe('Hero');
+        expect(posted).toEqual([{ ...envelope, type: 'ready', ref: 'entry::1', paths: ['title'], headless: false }]);
+    });
+});

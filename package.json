@@ -17,6 +17,7 @@
     "devDependencies": {
         "@vercel/stega": "1.1.0",
         "@vitejs/plugin-vue": "^6.0.0",
+        "happy-dom": "21.0.4",
         "laravel-vite-plugin": "^3.0.0",
         "typescript": "^5.9.0",
         "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",

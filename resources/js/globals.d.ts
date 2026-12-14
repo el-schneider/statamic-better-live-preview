@@ -13,6 +13,7 @@ declare global {
 
     const Statamic: {
         booting(callback: () => void): void;
+        $config: { get(key: 'cpUrl'): string };
         $components: { register(name: string, component: unknown): void };
         $fieldActions: { add(binding: string, action: object): void };
         $events: {

@@ -2,6 +2,9 @@
  * Runs inside the Live Preview page. Decodes the field paths hidden in text and attributes,
  * strips them from the DOM, maps elements and set regions to fields, and tells the CP which
  * field to open when the editor clicks. Injected only into Live Preview responses.
+ *
+ * Headless frontends start it through the npm package instead. Their framework owns the DOM
+ * and hydrates against it, so the overlay leaves the payloads in place and reads around them.
  */
 import { breadcrumb, createUrlMatcher, isParentMessage, parseConfig, setFieldsOfKind } from './overlay-model';
 import { decode, mayHavePayload } from './stega';
@@ -32,12 +35,16 @@ interface Drawn {
     chipHeight: number;
 }
 
-/** Starts the overlay; the function it returns removes it again. */
-export function start(config: OverlayConfig): () => void {
-    const { outline } = config;
-    let configText = readConfig();
+/**
+ * Starts the overlay with the config InjectOverlay inlined, or headless without one: the CP
+ * sends it then. `cpOrigins` limits which parent origins the overlay talks to. The returned
+ * function removes the overlay again.
+ */
+export function start(config: OverlayConfig | null, cpOrigins?: string[]): () => void {
+    const headless = config === null;
     // Hot reloads (targets with `refresh: false`) bring a new map with the new body.
-    let { map } = config;
+    let { map, outline } = config ?? UNCONFIGURED;
+    let configText = headless ? undefined : readConfig();
     let matchUrl = createUrlMatcher(map, location.href);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -64,6 +71,8 @@ export function start(config: OverlayConfig): () => void {
     /** The last hit test, reused while the pointer stays on the same element. */
     let lastHit: { element: Element; stepOut: boolean; scans: number; target: Target | null } | null = null;
     let scans = 0;
+    /** Paths in the page's payloads that the map lacks: a headless page rendered sets the map predates. */
+    let unknown: string[] = [];
     // Every listener goes with stop().
     const listeners = new AbortController();
     const { signal } = listeners;
@@ -89,16 +98,27 @@ export function start(config: OverlayConfig): () => void {
 
     function scan(): void {
         const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+        const found = new Set<string>();
+        // Headless pages keep their payloads, so every scan finds them all and starts over.
+        if (headless) {
+            marks.clear();
+            links.clear();
+        }
 
         for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
             const decoded = decode(node.data);
             if (!decoded) continue;
 
-            node.data = decoded.text;
+            if (!headless) node.data = decoded.text;
             segments.set(
                 node,
-                decoded.payloads.map(({ payload, offset }) => ({ end: offset, path: payload.path })),
+                decoded.payloads.map(({ payload, offset, rawOffset }) => ({
+                    // Caret offsets count the characters the node holds.
+                    end: headless ? rawOffset : offset,
+                    path: payload.path,
+                })),
             );
+            for (const { payload } of decoded.payloads) found.add(payload.path);
             if (node.parentElement && document.body.contains(node.parentElement)) {
                 mark(
                     node.parentElement,
@@ -112,7 +132,8 @@ export function start(config: OverlayConfig): () => void {
                 const decoded = decode(attribute.value);
                 if (!decoded) continue;
 
-                element.setAttribute(attribute.name, decoded.text);
+                if (!headless) element.setAttribute(attribute.name, decoded.text);
+                for (const { payload } of decoded.payloads) found.add(payload.path);
                 if (LABELLED_ATTRIBUTES.has(attribute.name) && document.body.contains(element)) {
                     mark(
                         element,
@@ -151,6 +172,7 @@ export function start(config: OverlayConfig): () => void {
             }
         }
 
+        unknown = [...found].filter((path) => !Object.hasOwn(map.fields, path));
         computeRegions();
         scans++;
     }
@@ -519,11 +541,23 @@ export function start(config: OverlayConfig): () => void {
         (event: MessageEvent<unknown>) => {
             if (event.source !== window.parent || event.origin === 'null' || !isParentMessage(event.data)) return;
             // The first `init` names the CP's origin; later messages must come from it.
-            if (parentOrigin === null && event.data.type === 'init') parentOrigin = event.origin;
+            if (parentOrigin === null && event.data.type === 'init' && (cpOrigins?.includes(event.origin) ?? true)) {
+                parentOrigin = event.origin;
+            }
             if (event.origin !== parentOrigin) return;
 
             if (event.data.type === 'init') {
                 if (enabled) mount();
+                return;
+            }
+
+            if (event.data.type === 'config') {
+                const text = JSON.stringify(event.data.config);
+                // Every `ready` fetches the config anew; the same one needs no rescan.
+                if (!headless || text === configText) return;
+                configText = text;
+                configure(event.data.config);
+                refresh();
                 return;
             }
 
@@ -586,17 +620,22 @@ export function start(config: OverlayConfig): () => void {
         );
     }
 
+    function configure(next: OverlayConfig): void {
+        ({ map, outline } = next);
+        matchUrl = createUrlMatcher(map, location.href);
+        sheet.replaceSync(styles(outline));
+        marks.clear();
+        links.clear();
+        pinned = null;
+    }
+
     /** Rescans after the page changed, with the new map if a hot reload brought one. */
     function refresh(): void {
         const text = readConfig();
-        if (text !== configText) {
+        if (!headless && text !== configText) {
             configText = text;
             // No config: the editor switched Inspect off, and the page has nothing to map.
-            map = parseConfig(text)?.map ?? { ref: map.ref, fields: {}, sets: {} };
-            matchUrl = createUrlMatcher(map, location.href);
-            marks.clear();
-            links.clear();
-            pinned = null;
+            configure(parseConfig(text) ?? { map: { ref: map.ref, fields: {}, sets: {} }, outline });
         }
 
         if (parentOrigin && enabled) mount();
@@ -607,17 +646,21 @@ export function start(config: OverlayConfig): () => void {
 
     let announced = '';
 
-    /** Tells the CP which paths the page renders, whenever they change. */
+    /** Tells the CP which paths the page renders, whenever they change; a headless page also gets a new map then. */
     function announce(): void {
         const paths = [...new Set([...[...marks.values(), ...links.values()].flat(), ...regionOf.keys()])];
-        const key = JSON.stringify([map.ref, paths]);
+        const key = JSON.stringify([map.ref, paths, unknown]);
         if (key === announced) return;
 
         announced = key;
-        const ready: FrameMessage = { source: SOURCE, version: 1, type: 'ready', ref: map.ref, paths };
+        const ready: FrameMessage = { source: SOURCE, version: 1, type: 'ready', ref: map.ref, paths, headless };
         // The CP answers from its own origin, which the overlay cannot know before.
-        window.parent.postMessage(ready, parentOrigin ?? '*');
+        for (const origin of parentOrigin ? [parentOrigin] : (cpOrigins ?? ['*']))
+            window.parent.postMessage(ready, origin);
     }
+
+    // Headless pages keep their payloads; copied text leaves them behind.
+    if (headless) addEventListener('copy', copyWithoutPayloads, { signal });
 
     scan();
     announce();
@@ -640,6 +683,28 @@ export function start(config: OverlayConfig): () => void {
         host.remove();
         document.adoptedStyleSheets = document.adoptedStyleSheets.filter((candidate) => candidate !== cursorSheet);
     };
+}
+
+/** A headless overlay before the CP sent its config: nothing maps, so nothing draws. */
+const UNCONFIGURED: OverlayConfig = {
+    map: { ref: '', fields: {}, sets: {} },
+    outline: { color: 'transparent', labelColor: 'transparent', haloColor: null, offset: 0 },
+};
+
+function copyWithoutPayloads(event: ClipboardEvent): void {
+    const selection = getSelection();
+    if (!event.clipboardData || !selection || selection.isCollapsed) return;
+
+    const copied = document.createElement('div');
+    for (let index = 0; index < selection.rangeCount; index++)
+        copied.append(selection.getRangeAt(index).cloneContents());
+    const text = selection.toString();
+    const html = copied.getHTML();
+    if (!mayHavePayload(text) && !mayHavePayload(html)) return;
+
+    event.clipboardData.setData('text/plain', decode(text)?.text ?? text);
+    event.clipboardData.setData('text/html', decode(html)?.text ?? html);
+    event.preventDefault();
 }
 
 function holdsConfig(node: Node): boolean {

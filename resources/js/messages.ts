@@ -10,7 +10,8 @@ export function isFrameMessage(data: unknown): data is FrameMessage {
     return (
         (message.type === 'ready' &&
             Array.isArray(message.paths) &&
-            message.paths.every((path) => typeof path === 'string')) ||
+            message.paths.every((path) => typeof path === 'string') &&
+            (message.headless === undefined || typeof message.headless === 'boolean')) ||
         (message.type === 'select' && typeof message.path === 'string')
     );
 }
