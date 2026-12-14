@@ -6,6 +6,7 @@ namespace ElSchneider\BetterLivePreview\Http\Middleware;
 
 use Closure;
 use ElSchneider\BetterLivePreview\LivePreview;
+use ElSchneider\BetterLivePreview\PreviewEncoder;
 use ElSchneider\BetterLivePreview\Stega;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -29,6 +30,8 @@ use function trim;
 /**
  * Adds the overlay script and the field map to HTML pages rendered for an encoded Live Preview
  * item, and strips the payloads from any other response for it.
+ *
+ * @phpstan-import-type FieldMap from PreviewEncoder
  */
 final class InjectOverlay
 {
@@ -39,6 +42,21 @@ final class InjectOverlay
 
     /** The built overlay, read once per process: it changes only with a deployment. */
     private static ?string $script = null;
+
+    /**
+     * What the overlay needs: the field map and the outline style. Headless previews fetch it from the CP.
+     *
+     * @param  FieldMap  $fields
+     * @return array{map: array{ref: string, fields: object, sets: object}, outline: array{color: string, labelColor: string, haloColor: ?string, offset: int}}
+     */
+    public static function config(array $fields): array
+    {
+        return [
+            // Objects, so an item without sets still encodes `sets` as {}.
+            'map' => ['ref' => $fields['ref'], 'fields' => (object) $fields['fields'], 'sets' => (object) $fields['sets']],
+            'outline' => self::outline(config('statamic.better-live-preview.outline')),
+        ];
+    }
 
     public function handle(Request $request, Closure $next): SymfonyResponse
     {
@@ -61,13 +79,8 @@ final class InjectOverlay
 
         $nonce = Vite::cspNonce();
         $nonceAttribute = is_string($nonce) ? ' nonce="'.htmlspecialchars($nonce).'"' : '';
-        $map = [
-            'ref' => $preview['fields']['ref'],
-            'fields' => (object) $preview['fields']['fields'],
-            'sets' => (object) $preview['fields']['sets'],
-        ];
         $config = json_encode(
-            ['map' => $map, 'outline' => self::outline(config('statamic.better-live-preview.outline'))],
+            self::config($preview['fields']),
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
         );
 
