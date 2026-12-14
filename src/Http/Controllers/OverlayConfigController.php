@@ -24,6 +24,9 @@ final class OverlayConfigController extends CpController
 {
     public function __invoke(Request $request): JsonResponse
     {
+        // The addon registers its CP routes even while disabled.
+        abort_unless(config('statamic.better-live-preview.enabled', true), 404);
+
         $token = app(TokenRepository::class)->find($request->string('token')->toString());
         $item = $token?->handler() === LivePreviewHandler::class ? app(CoreLivePreview::class)->item($token) : null;
 

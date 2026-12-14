@@ -106,6 +106,13 @@ it('serves no overlay config for unknown tokens or tokens of other kinds', funct
     headlessConfig($other->token())->assertNotFound();
 });
 
+it('serves no overlay config when disabled in the config', function () {
+    $token = startLivePreview(page([]), formValues())['token'];
+    config(['statamic.better-live-preview.enabled' => false]);
+
+    headlessConfig($token)->assertNotFound();
+});
+
 /** The overlay config cp.ts fetches for a headless preview. */
 function headlessConfig(string $token): TestResponse
 {
