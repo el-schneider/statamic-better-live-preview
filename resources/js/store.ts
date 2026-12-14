@@ -12,6 +12,9 @@ export const preview = reactive({
     follow: localStorage.getItem('statamic.better-live-preview.follow') === 'true',
 });
 
+/** Preview windows whose overlay reported `ready`: switching Inspect on needs no reload for them. */
+export const overlayWindows = new WeakSet<Window>();
+
 export function forgetPreview(): void {
     preview.fields.clear();
     preview.rows.clear();

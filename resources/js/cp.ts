@@ -9,7 +9,7 @@ import { watch } from 'vue';
 import FollowToggle from './FollowToggle.vue';
 import { isFrameMessage } from './messages';
 import { resolvePath } from './resolve';
-import { forgetPreview, preview } from './store';
+import { forgetPreview, overlayWindows, preview } from './store';
 import Toggle from './Toggle.vue';
 import type { Body, FrameMessage, OverlayConfig, ParentMessage } from './types';
 
@@ -62,6 +62,7 @@ addEventListener('message', (event: MessageEvent<unknown>) => {
 
     if (event.data.type === 'ready') {
         frame = { window: source, origin: event.origin, ref: event.data.ref, paths: event.data.paths };
+        overlayWindows.add(source);
         toFrame({ type: 'init', inspect: preview.inspect });
         // With Inspect off the overlay stays idle; it asks again once switched on.
         if (event.data.needsConfig && preview.inspect) void sendConfig(iframe, source);
