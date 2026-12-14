@@ -104,6 +104,48 @@ describe('headless overlay', () => {
         expect(event.clipboardData?.getData('text/plain')).toBe('Welcome');
         expect(event.clipboardData?.getData('text/html')).toBe('Welcome');
     });
+
+    it('leaves the copy to a site’s own handler, and to plain text without getHTML()', () => {
+        stop = start(null, [CP]);
+        getSelection()!.selectAllChildren(document.querySelector('h1')!);
+        const copy = () =>
+            new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+
+        const handled = copy();
+        document.addEventListener('copy', (event) => event.preventDefault(), { once: true });
+        document.dispatchEvent(handled);
+        expect(handled.clipboardData?.getData('text/plain')).toBe('');
+
+        // Safari before 18: shadow Element.prototype.getHTML for the copied <div>.
+        const plain = copy();
+        Object.defineProperty(HTMLElement.prototype, 'getHTML', { value: undefined, configurable: true });
+        try {
+            document.dispatchEvent(plain);
+        } finally {
+            delete (HTMLElement.prototype as Partial<HTMLElement>).getHTML;
+        }
+        expect(plain.clipboardData?.getData('text/plain')).toBe('Welcome');
+        expect(plain.clipboardData?.getData('text/html')).toBe('');
+        expect(typeof document.createElement('div').getHTML).toBe('function');
+    });
+
+    it('tells apart fields that share a text node by the caret, payloads included', () => {
+        document.body.innerHTML = `<p>Hello${hidden('title')} World${hidden('intro')}</p>`;
+        stop = start(null, [CP]);
+        fromCp({ type: 'init' });
+        fromCp({ type: 'config', config });
+        const text = document.querySelector('p')!.firstChild as Text;
+        const clickAt = (offset: number) => {
+            document.caretPositionFromPoint = () => ({ offsetNode: text, offset }) as unknown as CaretPosition;
+            text.parentElement!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            return posted.at(-1);
+        };
+
+        expect(clickAt(2)).toMatchObject({ type: 'select', path: 'title' });
+        // Right after the first payload, before the space.
+        expect(clickAt(5 + hidden('title').length)).toMatchObject({ type: 'select', path: 'title' });
+        expect(clickAt(text.data.length)).toMatchObject({ type: 'select', path: 'intro' });
+    });
 });
 
 describe('stop', () => {

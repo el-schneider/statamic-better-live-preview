@@ -55,8 +55,8 @@ export function start(config: OverlayConfig | null, cpOrigins?: string[]): () =>
      * navigation may link to the same page, so a link counts only inside its field's set.
      */
     const links = new Map<Element, string[]>();
-    /** Per text node: where each payload sat, to tell fields apart that share one text node. */
-    const segments = new WeakMap<Text, { end: number; path: string }[]>();
+    /** Per text node: where each field's text ends, to tell fields apart that share one text node. */
+    let segments = new WeakMap<Text, { end: number; path: string }[]>();
     /** Element → set paths and multi-element field paths whose region it is. */
     let regions = new Map<Element, string[]>();
     let regionOf = new Map<string, Element>();
@@ -103,6 +103,7 @@ export function start(config: OverlayConfig | null, cpOrigins?: string[]): () =>
         if (headless) {
             marks.clear();
             links.clear();
+            segments = new WeakMap();
         }
 
         for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
@@ -112,9 +113,9 @@ export function start(config: OverlayConfig | null, cpOrigins?: string[]): () =>
             if (!headless) node.data = decoded.text;
             segments.set(
                 node,
-                decoded.payloads.map(({ payload, offset, rawOffset }) => ({
-                    // Caret offsets count the characters the node holds.
-                    end: headless ? rawOffset : offset,
+                decoded.payloads.map(({ payload, offset, rawEnd }) => ({
+                    // Caret offsets count the characters the node holds, payloads included.
+                    end: headless ? rawEnd : offset,
                     path: payload.path,
                 })),
             );
@@ -693,17 +694,19 @@ const UNCONFIGURED: OverlayConfig = {
 
 function copyWithoutPayloads(event: ClipboardEvent): void {
     const selection = getSelection();
-    if (!event.clipboardData || !selection || selection.isCollapsed) return;
+    // A site's own copy handler wins.
+    if (event.defaultPrevented || !event.clipboardData || !selection || selection.isCollapsed) return;
 
     const copied = document.createElement('div');
     for (let index = 0; index < selection.rangeCount; index++)
         copied.append(selection.getRangeAt(index).cloneContents());
     const text = selection.toString();
-    const html = copied.getHTML();
+    // Safari before 18 has no getHTML(); the clipboard then gets plain text only.
+    const html = typeof copied.getHTML === 'function' ? copied.getHTML() : '';
     if (!mayHavePayload(text) && !mayHavePayload(html)) return;
 
     event.clipboardData.setData('text/plain', decode(text)?.text ?? text);
-    event.clipboardData.setData('text/html', decode(html)?.text ?? html);
+    if (html) event.clipboardData.setData('text/html', decode(html)?.text ?? html);
     event.preventDefault();
 }
 
