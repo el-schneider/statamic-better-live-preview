@@ -43,6 +43,11 @@ abstract class TestCase extends AddonTestCase
             $title = fn (string $id) => ['title' => (string) Entry::find($id)?->augmentedValue('title')];
             Route::middleware(['api', 'better-live-preview'])->get('frontend/marked/{id}', $title);
             Route::middleware('api')->get('frontend/unmarked/{id}', $title);
+            Route::middlewareGroup('frontend', ['api', 'better-live-preview']);
+            Route::middleware('frontend')->get('frontend/grouped/{id}', $title);
+            Route::middleware(['api', 'better-live-preview'])->group(function () use ($title) {
+                Route::get('frontend/excluded/{id}', $title)->withoutMiddleware('better-live-preview');
+            });
         });
     }
 }

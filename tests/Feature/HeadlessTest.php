@@ -38,19 +38,19 @@ it('marks GraphQL responses for Live Preview requests', function () {
     expect(hiddenPaths(graphQlTitle($token)))->toBe(['Welcome' => 'title']);
 });
 
-it('marks responses of routes with the middleware', function () {
+it('marks responses of routes with the middleware, also through a middleware group', function (string $route) {
     $token = startLivePreview(page([]), formValues())['token'];
 
-    $title = $this->getJson('/frontend/marked/home-id?token='.$token)->assertOk()->json('title');
+    $title = $this->getJson("/frontend/{$route}/home-id?token=".$token)->assertOk()->json('title');
 
     expect(hiddenPaths($title))->toBe(['Welcome' => 'title']);
-});
+})->with(['marked', 'grouped']);
 
-it('leaves other routes of the api group clean', function () {
+it('leaves routes without the middleware clean', function (string $route) {
     $token = startLivePreview(page([]), formValues())['token'];
 
-    $this->getJson('/frontend/unmarked/home-id?token='.$token)->assertOk()->assertExactJson(['title' => 'Welcome']);
-});
+    $this->getJson("/frontend/{$route}/home-id?token=".$token)->assertOk()->assertExactJson(['title' => 'Welcome']);
+})->with(['unmarked', 'excluded']);
 
 it('leaves API responses without a token clean', function () {
     page(formValues());

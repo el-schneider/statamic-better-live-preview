@@ -7,6 +7,7 @@ namespace ElSchneider\BetterLivePreview;
 use ElSchneider\BetterLivePreview\Http\Middleware\EncodeLivePreview;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
+use Illuminate\Routing\Router;
 use Rebing\GraphQL\GraphQLController;
 use Statamic\Contracts\Tokens\Token;
 use Statamic\CP\LivePreview as CoreLivePreview;
@@ -14,8 +15,8 @@ use Statamic\Entries\Entry;
 use Statamic\Taxonomies\LocalizedTerm;
 
 use function array_filter;
-use function array_intersect;
 use function array_values;
+use function in_array;
 use function is_array;
 
 /**
@@ -92,7 +93,8 @@ final class LivePreview extends CoreLivePreview
             return false;
         }
 
-        if (array_intersect(['statamic.web', EncodeLivePreview::ALIAS, EncodeLivePreview::class], $route->gatherMiddleware()) !== []) {
+        // Resolved like the router does, so groups and withoutMiddleware() count.
+        if (in_array('statamic.web', $route->gatherMiddleware(), true) || in_array(EncodeLivePreview::class, app(Router::class)->gatherRouteMiddleware($route), true)) {
             return true;
         }
 
