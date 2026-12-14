@@ -1,8 +1,9 @@
 name: Publish npm package
 
+# Not on prereleases: npm would publish them as `latest`.
 on:
   release:
-    types: [published]
+    types: [released]
 
 permissions:
   contents: read
