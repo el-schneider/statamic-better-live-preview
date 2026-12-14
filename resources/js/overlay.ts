@@ -32,8 +32,10 @@ interface Drawn {
     chipHeight: number;
 }
 
-function start(config: OverlayConfig, configText: string | undefined): void {
+/** Starts the overlay; the function it returns removes it again. */
+export function start(config: OverlayConfig): () => void {
     const { outline } = config;
+    let configText = readConfig();
     // Hot reloads (targets with `refresh: false`) bring a new map with the new body.
     let { map } = config;
     let matchUrl = createUrlMatcher(map, location.href);
@@ -62,6 +64,9 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     /** The last hit test, reused while the pointer stays on the same element. */
     let lastHit: { element: Element; stepOut: boolean; scans: number; target: Target | null } | null = null;
     let scans = 0;
+    // Every listener goes with stop().
+    const listeners = new AbortController();
+    const { signal } = listeners;
 
     // --- Scanning -------------------------------------------------------------------------
 
@@ -419,46 +424,66 @@ function start(config: OverlayConfig, configText: string | undefined): void {
             pinned = null;
             schedule();
         },
-        { passive: true },
+        { passive: true, signal },
     );
 
-    document.documentElement.addEventListener('pointerleave', () => {
-        hovered = null;
-        schedule();
-    });
-
-    addEventListener('focusin', (event) => {
-        if (!enabled || !(event.target instanceof Element) || !parentOrigin) return;
-        const rect = event.target.getBoundingClientRect();
-        hovered = { element: event.target, x: rect.left + 1, y: rect.top + 1 };
-        pinned = null;
-        schedule();
-    });
-
-    addEventListener('keydown', (event) => {
-        if (event.key === 'Alt' && !stepOut) {
-            stepOut = true;
-            schedule();
-        }
-        if (event.key === 'Escape') {
+    document.documentElement.addEventListener(
+        'pointerleave',
+        () => {
             hovered = null;
+            schedule();
+        },
+        { signal },
+    );
+
+    addEventListener(
+        'focusin',
+        (event) => {
+            if (!enabled || !(event.target instanceof Element) || !parentOrigin) return;
+            const rect = event.target.getBoundingClientRect();
+            hovered = { element: event.target, x: rect.left + 1, y: rect.top + 1 };
             pinned = null;
             schedule();
-        }
-    });
+        },
+        { signal },
+    );
 
-    addEventListener('keyup', (event) => {
-        if (event.key === 'Alt') {
-            stepOut = false;
-            schedule();
-        }
-    });
+    addEventListener(
+        'keydown',
+        (event) => {
+            if (event.key === 'Alt' && !stepOut) {
+                stepOut = true;
+                schedule();
+            }
+            if (event.key === 'Escape') {
+                hovered = null;
+                pinned = null;
+                schedule();
+            }
+        },
+        { signal },
+    );
+
+    addEventListener(
+        'keyup',
+        (event) => {
+            if (event.key === 'Alt') {
+                stepOut = false;
+                schedule();
+            }
+        },
+        { signal },
+    );
 
     // Alt released outside the frame sends no keyup here.
-    addEventListener('blur', () => {
-        stepOut = false;
-        schedule();
-    });
+    addEventListener(
+        'blur',
+        () => {
+            stepOut = false;
+            schedule();
+        },
+        { signal },
+    );
 
     // Capture phase, so links, buttons and the site's own handlers never see the click.
     addEventListener(
@@ -476,7 +501,7 @@ function start(config: OverlayConfig, configText: string | undefined): void {
             show(target);
             send({ type: 'select', ref: map.ref, path: target.path });
         },
-        true,
+        { capture: true, signal },
     );
 
     // Scrolling and resizing only move what is drawn, once per frame.
@@ -484,37 +509,49 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     const schedulePosition = () => {
         if (drawn) reposition ||= requestAnimationFrame(() => ((reposition = 0), position()));
     };
-    addEventListener('scroll', schedulePosition, { capture: true, passive: true });
-    addEventListener('resize', schedulePosition, { passive: true });
-    new ResizeObserver(schedulePosition).observe(document.documentElement);
+    addEventListener('scroll', schedulePosition, { capture: true, passive: true, signal });
+    addEventListener('resize', schedulePosition, { passive: true, signal });
+    const resizeObserver = new ResizeObserver(schedulePosition);
+    resizeObserver.observe(document.documentElement);
 
-    addEventListener('message', (event: MessageEvent<unknown>) => {
-        if (event.source !== window.parent || event.origin === 'null' || !isParentMessage(event.data)) return;
-        // The first `init` names the CP's origin; later messages must come from it.
-        if (parentOrigin === null && event.data.type === 'init') parentOrigin = event.origin;
-        if (event.origin !== parentOrigin) return;
+    addEventListener(
+        'message',
+        (event: MessageEvent<unknown>) => {
+            if (event.source !== window.parent || event.origin === 'null' || !isParentMessage(event.data)) return;
+            // The first `init` names the CP's origin; later messages must come from it.
+            if (parentOrigin === null && event.data.type === 'init') parentOrigin = event.origin;
+            if (event.origin !== parentOrigin) return;
 
-        if (event.data.type === 'init') {
-            if (enabled) mount();
-            return;
-        }
-
-        if (event.data.type === 'inspect') {
-            setEnabled(event.data.enabled);
-            return;
-        }
-
-        if (event.data.type === 'highlight') {
-            if (!enabled) return;
-            const elements = event.data.path ? elementsFor(event.data.path) : [];
-            const element = elements.find((candidate) => candidate.checkVisibility()) ?? elements[0];
-            pinned = element && event.data.path ? { path: event.data.path, element } : null;
-            if (pinned && event.data.reveal && !visibleRect(pinned.element, clippingAncestors(pinned.element), true)) {
-                pinned.element.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+            if (event.data.type === 'init') {
+                if (enabled) mount();
+                return;
             }
-            update();
-        }
-    });
+
+            if (event.data.type === 'inspect') {
+                setEnabled(event.data.enabled);
+                return;
+            }
+
+            if (event.data.type === 'highlight') {
+                if (!enabled) return;
+                const elements = event.data.path ? elementsFor(event.data.path) : [];
+                const element = elements.find((candidate) => candidate.checkVisibility()) ?? elements[0];
+                pinned = element && event.data.path ? { path: event.data.path, element } : null;
+                if (
+                    pinned &&
+                    event.data.reveal &&
+                    !visibleRect(pinned.element, clippingAncestors(pinned.element), true)
+                ) {
+                    pinned.element.scrollIntoView({
+                        block: 'center',
+                        behavior: reducedMotion.matches ? 'auto' : 'smooth',
+                    });
+                }
+                update();
+            }
+        },
+        { signal },
+    );
 
     function send(message: Body<FrameMessage>): void {
         if (parentOrigin)
@@ -591,6 +628,18 @@ function start(config: OverlayConfig, configText: string | undefined): void {
         characterData: true,
         attributeFilter: WATCHED_ATTRIBUTES,
     });
+
+    return () => {
+        listeners.abort();
+        resizeObserver.disconnect();
+        observer.disconnect();
+        clearTimeout(rescan);
+        cancelAnimationFrame(frame);
+        cancelAnimationFrame(reposition);
+        drawn?.target.element.removeAttribute(HOVER_ATTRIBUTE);
+        host.remove();
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((candidate) => candidate !== cursorSheet);
+    };
 }
 
 function holdsConfig(node: Node): boolean {
@@ -726,7 +775,6 @@ function styles(outline: OverlayConfig['outline']): string {
 `;
 }
 
-const configText = readConfig();
-const config = parseConfig(configText);
+const config = parseConfig(readConfig());
 
-if (config && window.parent !== window) start(config, configText);
+if (config && window.parent !== window) start(config);
