@@ -1,0 +1,52 @@
+name: Publish npm package
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    # Runs once npm trusted publishing is set up for this workflow and the
+    # repository variable NPM_PUBLISH is 'true'.
+    if: vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # v2
+      - uses: shivammathur/setup-php@b604ade2a87db23f8871b7182e69ec5e75effb45
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      # npm ci installs @statamic/cms from vendor.
+      - run: composer update --no-interaction --prefer-dist --prefer-lowest
+
+      # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - run: npm ci --ignore-scripts
+
+      - run: npm run build:package
+
+      - name: Publish the release's version
+        working-directory: packages/live-preview
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          cp ../../LICENSE.md .
+          npm version "${TAG#v}" --no-git-tag-version
+          npm publish --provenance --access public
