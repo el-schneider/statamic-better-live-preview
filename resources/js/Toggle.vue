@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Label, Switch } from '@statamic/cms/ui';
 import { onMounted, useId, watch } from 'vue';
-import { preview } from './store';
+import { overlayWindows, preview } from './store';
 
 // A Live Preview toolbar input: its value travels with every preview request as the
 // `better_live_preview` extra, so switching it off also skips the work on the server.
@@ -28,8 +28,10 @@ function currentFrame(): HTMLIFrameElement | null {
     return frame instanceof HTMLIFrameElement ? frame : null;
 }
 
-/** True when the current document inside the iframe already mounted the overlay host. */
+/** True when an overlay runs in the iframe: it reported `ready`, or its host is in the document. */
 function hasOverlay(iframe: HTMLIFrameElement): boolean {
+    // Cross-origin frames (headless frontends) hide their document.
+    if (iframe.contentWindow && overlayWindows.has(iframe.contentWindow)) return true;
     try {
         return !!iframe.contentDocument?.querySelector('better-live-preview');
     } catch {

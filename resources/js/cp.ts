@@ -9,9 +9,9 @@ import { watch } from 'vue';
 import FollowToggle from './FollowToggle.vue';
 import { isFrameMessage } from './messages';
 import { resolvePath } from './resolve';
-import { forgetPreview, preview } from './store';
+import { forgetPreview, overlayWindows, preview } from './store';
 import Toggle from './Toggle.vue';
-import type { Body, FrameMessage, ParentMessage } from './types';
+import type { Body, FrameMessage, OverlayConfig, ParentMessage } from './types';
 
 type ToFrame = Body<ParentMessage>;
 /** Between the windows of one browser, which may edit several items at once: frame messages name their item. */
@@ -62,11 +62,44 @@ addEventListener('message', (event: MessageEvent<unknown>) => {
 
     if (event.data.type === 'ready') {
         frame = { window: source, origin: event.origin, ref: event.data.ref, paths: event.data.paths };
-        toFrame({ type: 'init' });
+        overlayWindows.add(source);
+        toFrame({ type: 'init', inspect: preview.inspect });
+        // With Inspect off the overlay stays idle; it asks again once switched on.
+        if (event.data.needsConfig && preview.inspect) void sendConfig(iframe, source);
     }
 
     toEditor(event.data);
 });
+
+let configRequest = 0;
+
+/**
+ * A headless frontend gets its content from the API, not the overlay config with it: the CP
+ * fetches the config with the preview's token and passes it on whenever the overlay asks.
+ */
+async function sendConfig(iframe: HTMLIFrameElement, source: Window): Promise<void> {
+    // The token from the URL the CP set, not from the frame: the page may have navigated.
+    const token = new URL(iframe.src, location.href).searchParams.get('token');
+    if (!token) return;
+
+    const request = ++configRequest;
+    let config: OverlayConfig;
+    try {
+        const response = await fetch(
+            `${Statamic.$config.get('cpUrl')}/better-live-preview/config?${new URLSearchParams({ token })}`,
+            { headers: { Accept: 'application/json' } },
+        );
+        if (!response.ok) return;
+        // The overlay validates it.
+        config = (await response.json()) as OverlayConfig;
+    } catch {
+        // Offline or not JSON: the overlay keeps its map and asks again with the next change.
+        return;
+    }
+
+    // A later request or another frame took over while this one ran.
+    if (request === configRequest && frame?.window === source) postToOwnFrame({ type: 'config', config }, frame.ref);
+}
 
 channel?.addEventListener('message', ({ data }: MessageEvent<Relay>) => {
     if (data.to === 'frame') postToOwnFrame(data.message, data.ref);

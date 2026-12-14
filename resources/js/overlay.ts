@@ -2,6 +2,9 @@
  * Runs inside the Live Preview page. Decodes the field paths hidden in text and attributes,
  * strips them from the DOM, maps elements and set regions to fields, and tells the CP which
  * field to open when the editor clicks. Injected only into Live Preview responses.
+ *
+ * Headless frontends start it through the npm package instead. Their framework owns the DOM
+ * and hydrates against it, so the overlay leaves the payloads in place and reads around them.
  */
 import { breadcrumb, createUrlMatcher, isParentMessage, parseConfig, setFieldsOfKind } from './overlay-model';
 import { decode, mayHavePayload } from './stega';
@@ -32,10 +35,16 @@ interface Drawn {
     chipHeight: number;
 }
 
-function start(config: OverlayConfig, configText: string | undefined): void {
-    const { outline } = config;
+/**
+ * Starts the overlay with the config InjectOverlay inlined, or headless without one: the CP
+ * sends it then. With `cpOrigin`, the overlay talks to no other parent. The returned function
+ * removes the overlay again.
+ */
+export function start(config: OverlayConfig | null, cpOrigin?: string): () => void {
+    const headless = config === null;
     // Hot reloads (targets with `refresh: false`) bring a new map with the new body.
-    let { map } = config;
+    let { map, outline } = config ?? UNCONFIGURED;
+    let configText = headless ? undefined : readConfig();
     let matchUrl = createUrlMatcher(map, location.href);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -46,8 +55,8 @@ function start(config: OverlayConfig, configText: string | undefined): void {
      * navigation may link to the same page, so a link counts only inside its field's set.
      */
     const links = new Map<Element, string[]>();
-    /** Per text node: where each payload sat, to tell fields apart that share one text node. */
-    const segments = new WeakMap<Text, { end: number; path: string }[]>();
+    /** Per text node: where each field's text ends, to tell fields apart that share one text node. */
+    let segments = new WeakMap<Text, { end: number; path: string }[]>();
     /** Element → set paths and multi-element field paths whose region it is. */
     let regions = new Map<Element, string[]>();
     let regionOf = new Map<string, Element>();
@@ -62,6 +71,13 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     /** The last hit test, reused while the pointer stays on the same element. */
     let lastHit: { element: Element; stepOut: boolean; scans: number; target: Target | null } | null = null;
     let scans = 0;
+    /** Paths in the page's payloads that the map lacks: a headless page rendered sets the map predates. */
+    let unknown: string[] = [];
+    /** Statamic updated a headless page's content since its last config, which may add assets and links to the map. */
+    let contentUpdated = false;
+    // Every listener goes with stop().
+    const listeners = new AbortController();
+    const { signal } = listeners;
 
     // --- Scanning -------------------------------------------------------------------------
 
@@ -84,16 +100,28 @@ function start(config: OverlayConfig, configText: string | undefined): void {
 
     function scan(): void {
         const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+        const found = new Set<string>();
+        // Headless pages keep their payloads, so every scan finds them all and starts over.
+        if (headless) {
+            marks.clear();
+            links.clear();
+            segments = new WeakMap();
+        }
 
         for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
             const decoded = decode(node.data);
             if (!decoded) continue;
 
-            node.data = decoded.text;
+            if (!headless) node.data = decoded.text;
             segments.set(
                 node,
-                decoded.payloads.map(({ payload, offset }) => ({ end: offset, path: payload.path })),
+                decoded.payloads.map(({ payload, offset, rawEnd }) => ({
+                    // Caret offsets count the characters the node holds, payloads included.
+                    end: headless ? rawEnd : offset,
+                    path: payload.path,
+                })),
             );
+            for (const { payload } of decoded.payloads) found.add(payload.path);
             if (node.parentElement && document.body.contains(node.parentElement)) {
                 mark(
                     node.parentElement,
@@ -107,7 +135,8 @@ function start(config: OverlayConfig, configText: string | undefined): void {
                 const decoded = decode(attribute.value);
                 if (!decoded) continue;
 
-                element.setAttribute(attribute.name, decoded.text);
+                if (!headless) element.setAttribute(attribute.name, decoded.text);
+                for (const { payload } of decoded.payloads) found.add(payload.path);
                 if (LABELLED_ATTRIBUTES.has(attribute.name) && document.body.contains(element)) {
                     mark(
                         element,
@@ -146,6 +175,7 @@ function start(config: OverlayConfig, configText: string | undefined): void {
             }
         }
 
+        unknown = [...found].filter((path) => !Object.hasOwn(map.fields, path));
         computeRegions();
         scans++;
     }
@@ -372,6 +402,8 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     // --- Events --------------------------------------------------------------------------
 
     function setEnabled(next: boolean): void {
+        // While Inspect was off, the CP sent no config.
+        const askForConfig = next && !enabled && needsConfig();
         enabled = next;
         if (!enabled) {
             pinned = null;
@@ -381,6 +413,7 @@ function start(config: OverlayConfig, configText: string | undefined): void {
         }
         if (parentOrigin) mount();
         schedule();
+        if (askForConfig) announce(true);
     }
 
     function update(): void {
@@ -419,46 +452,66 @@ function start(config: OverlayConfig, configText: string | undefined): void {
             pinned = null;
             schedule();
         },
-        { passive: true },
+        { passive: true, signal },
     );
 
-    document.documentElement.addEventListener('pointerleave', () => {
-        hovered = null;
-        schedule();
-    });
-
-    addEventListener('focusin', (event) => {
-        if (!enabled || !(event.target instanceof Element) || !parentOrigin) return;
-        const rect = event.target.getBoundingClientRect();
-        hovered = { element: event.target, x: rect.left + 1, y: rect.top + 1 };
-        pinned = null;
-        schedule();
-    });
-
-    addEventListener('keydown', (event) => {
-        if (event.key === 'Alt' && !stepOut) {
-            stepOut = true;
-            schedule();
-        }
-        if (event.key === 'Escape') {
+    document.documentElement.addEventListener(
+        'pointerleave',
+        () => {
             hovered = null;
+            schedule();
+        },
+        { signal },
+    );
+
+    addEventListener(
+        'focusin',
+        (event) => {
+            if (!enabled || !(event.target instanceof Element) || !parentOrigin) return;
+            const rect = event.target.getBoundingClientRect();
+            hovered = { element: event.target, x: rect.left + 1, y: rect.top + 1 };
             pinned = null;
             schedule();
-        }
-    });
+        },
+        { signal },
+    );
 
-    addEventListener('keyup', (event) => {
-        if (event.key === 'Alt') {
-            stepOut = false;
-            schedule();
-        }
-    });
+    addEventListener(
+        'keydown',
+        (event) => {
+            if (event.key === 'Alt' && !stepOut) {
+                stepOut = true;
+                schedule();
+            }
+            if (event.key === 'Escape') {
+                hovered = null;
+                pinned = null;
+                schedule();
+            }
+        },
+        { signal },
+    );
+
+    addEventListener(
+        'keyup',
+        (event) => {
+            if (event.key === 'Alt') {
+                stepOut = false;
+                schedule();
+            }
+        },
+        { signal },
+    );
 
     // Alt released outside the frame sends no keyup here.
-    addEventListener('blur', () => {
-        stepOut = false;
-        schedule();
-    });
+    addEventListener(
+        'blur',
+        () => {
+            stepOut = false;
+            schedule();
+        },
+        { signal },
+    );
 
     // Capture phase, so links, buttons and the site's own handlers never see the click.
     addEventListener(
@@ -476,7 +529,7 @@ function start(config: OverlayConfig, configText: string | undefined): void {
             show(target);
             send({ type: 'select', ref: map.ref, path: target.path });
         },
-        true,
+        { capture: true, signal },
     );
 
     // Scrolling and resizing only move what is drawn, once per frame.
@@ -484,37 +537,69 @@ function start(config: OverlayConfig, configText: string | undefined): void {
     const schedulePosition = () => {
         if (drawn) reposition ||= requestAnimationFrame(() => ((reposition = 0), position()));
     };
-    addEventListener('scroll', schedulePosition, { capture: true, passive: true });
-    addEventListener('resize', schedulePosition, { passive: true });
-    new ResizeObserver(schedulePosition).observe(document.documentElement);
+    addEventListener('scroll', schedulePosition, { capture: true, passive: true, signal });
+    addEventListener('resize', schedulePosition, { passive: true, signal });
+    const resizeObserver = new ResizeObserver(schedulePosition);
+    resizeObserver.observe(document.documentElement);
 
-    addEventListener('message', (event: MessageEvent<unknown>) => {
-        if (event.source !== window.parent || event.origin === 'null' || !isParentMessage(event.data)) return;
-        // The first `init` names the CP's origin; later messages must come from it.
-        if (parentOrigin === null && event.data.type === 'init') parentOrigin = event.origin;
-        if (event.origin !== parentOrigin) return;
-
-        if (event.data.type === 'init') {
-            if (enabled) mount();
-            return;
-        }
-
-        if (event.data.type === 'inspect') {
-            setEnabled(event.data.enabled);
-            return;
-        }
-
-        if (event.data.type === 'highlight') {
-            if (!enabled) return;
-            const elements = event.data.path ? elementsFor(event.data.path) : [];
-            const element = elements.find((candidate) => candidate.checkVisibility()) ?? elements[0];
-            pinned = element && event.data.path ? { path: event.data.path, element } : null;
-            if (pinned && event.data.reveal && !visibleRect(pinned.element, clippingAncestors(pinned.element), true)) {
-                pinned.element.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    addEventListener(
+        'message',
+        (event: MessageEvent<unknown>) => {
+            if (event.source !== window.parent || event.origin === 'null') return;
+            if (headless && event.origin === parentOrigin && isContentUpdate(event.data)) {
+                contentUpdated = true;
+                announce(true);
+                return;
             }
-            update();
-        }
-    });
+            if (!isParentMessage(event.data)) return;
+            // The first `init` names the CP's origin; later messages must come from it.
+            if (parentOrigin === null && event.data.type === 'init' && (cpOrigin ?? event.origin) === event.origin) {
+                parentOrigin = event.origin;
+            }
+            if (event.origin !== parentOrigin) return;
+
+            if (event.data.type === 'init') {
+                setEnabled(event.data.inspect);
+                return;
+            }
+
+            if (event.data.type === 'config') {
+                if (!headless) return;
+                contentUpdated = false;
+                const text = JSON.stringify(event.data.config);
+                // The map did not change: nothing to rescan.
+                if (text === configText) return;
+                configText = text;
+                configure(event.data.config);
+                refresh();
+                return;
+            }
+
+            if (event.data.type === 'inspect') {
+                setEnabled(event.data.enabled);
+                return;
+            }
+
+            if (event.data.type === 'highlight') {
+                if (!enabled) return;
+                const elements = event.data.path ? elementsFor(event.data.path) : [];
+                const element = elements.find((candidate) => candidate.checkVisibility()) ?? elements[0];
+                pinned = element && event.data.path ? { path: event.data.path, element } : null;
+                if (
+                    pinned &&
+                    event.data.reveal &&
+                    !visibleRect(pinned.element, clippingAncestors(pinned.element), true)
+                ) {
+                    pinned.element.scrollIntoView({
+                        block: 'center',
+                        behavior: reducedMotion.matches ? 'auto' : 'smooth',
+                    });
+                }
+                update();
+            }
+        },
+        { signal },
+    );
 
     function send(message: Body<FrameMessage>): void {
         if (parentOrigin)
@@ -549,17 +634,22 @@ function start(config: OverlayConfig, configText: string | undefined): void {
         );
     }
 
+    function configure(next: OverlayConfig): void {
+        ({ map, outline } = next);
+        matchUrl = createUrlMatcher(map, location.href);
+        sheet.replaceSync(styles(outline));
+        marks.clear();
+        links.clear();
+        pinned = null;
+    }
+
     /** Rescans after the page changed, with the new map if a hot reload brought one. */
     function refresh(): void {
         const text = readConfig();
-        if (text !== configText) {
+        if (!headless && text !== configText) {
             configText = text;
             // No config: the editor switched Inspect off, and the page has nothing to map.
-            map = parseConfig(text)?.map ?? { ref: map.ref, fields: {}, sets: {} };
-            matchUrl = createUrlMatcher(map, location.href);
-            marks.clear();
-            links.clear();
-            pinned = null;
+            configure(parseConfig(text) ?? { map: { ref: map.ref, fields: {}, sets: {} }, outline });
         }
 
         if (parentOrigin && enabled) mount();
@@ -570,17 +660,32 @@ function start(config: OverlayConfig, configText: string | undefined): void {
 
     let announced = '';
 
-    /** Tells the CP which paths the page renders, whenever they change. */
-    function announce(): void {
+    /** Whether a headless page needs a (new) config: it has none, its content changed, or it renders paths the map lacks. */
+    function needsConfig(): boolean {
+        return headless && (configText === undefined || contentUpdated || unknown.length > 0);
+    }
+
+    /** Tells the CP which paths the page renders, and whether it needs a config, whenever that changes. */
+    function announce(force = false): void {
         const paths = [...new Set([...[...marks.values(), ...links.values()].flat(), ...regionOf.keys()])];
-        const key = JSON.stringify([map.ref, paths]);
-        if (key === announced) return;
+        const key = JSON.stringify([map.ref, paths, unknown, needsConfig()]);
+        if (key === announced && !force) return;
 
         announced = key;
-        const ready: FrameMessage = { source: SOURCE, version: 1, type: 'ready', ref: map.ref, paths };
-        // The CP answers from its own origin, which the overlay cannot know before.
-        window.parent.postMessage(ready, parentOrigin ?? '*');
+        const ready: FrameMessage = {
+            source: SOURCE,
+            version: 1,
+            type: 'ready',
+            ref: map.ref,
+            paths,
+            needsConfig: needsConfig(),
+        };
+        // InjectOverlay's page cannot know the CP's origin before it answers; it is served for Live Preview requests only.
+        window.parent.postMessage(ready, parentOrigin ?? cpOrigin ?? '*');
     }
+
+    // Headless pages keep their payloads; copied text leaves them behind.
+    if (headless) addEventListener('copy', copyWithoutPayloads, { signal });
 
     scan();
     announce();
@@ -591,6 +696,49 @@ function start(config: OverlayConfig, configText: string | undefined): void {
         characterData: true,
         attributeFilter: WATCHED_ATTRIBUTES,
     });
+
+    return () => {
+        listeners.abort();
+        resizeObserver.disconnect();
+        observer.disconnect();
+        clearTimeout(rescan);
+        cancelAnimationFrame(frame);
+        cancelAnimationFrame(reposition);
+        drawn?.target.element.removeAttribute(HOVER_ATTRIBUTE);
+        host.remove();
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((candidate) => candidate !== cursorSheet);
+    };
+}
+
+/** A headless overlay before the CP sent its config: nothing maps, so nothing draws. */
+const UNCONFIGURED: OverlayConfig = {
+    map: { ref: '', fields: {}, sets: {} },
+    outline: { color: 'transparent', labelColor: 'transparent', haloColor: null, offset: 0 },
+};
+
+function copyWithoutPayloads(event: ClipboardEvent): void {
+    const selection = getSelection();
+    // A site's own copy handler wins.
+    if (event.defaultPrevented || !event.clipboardData || !selection || selection.isCollapsed) return;
+
+    const copied = document.createElement('div');
+    for (let index = 0; index < selection.rangeCount; index++)
+        copied.append(selection.getRangeAt(index).cloneContents());
+    const text = selection.toString();
+    // Safari before 18 has no getHTML(); the clipboard then gets plain text only.
+    const html = typeof copied.getHTML === 'function' ? copied.getHTML() : '';
+    if (!mayHavePayload(text) && !mayHavePayload(html)) return;
+
+    event.clipboardData.setData('text/plain', decode(text)?.text ?? text);
+    if (html) event.clipboardData.setData('text/html', decode(html)?.text ?? html);
+    event.preventDefault();
+}
+
+/** Statamic's message to a `refresh: false` frame after the editor changed the content. */
+function isContentUpdate(data: unknown): boolean {
+    return (
+        typeof data === 'object' && data !== null && (data as { name?: unknown }).name === 'statamic.preview.updated'
+    );
 }
 
 function holdsConfig(node: Node): boolean {
@@ -598,7 +746,7 @@ function holdsConfig(node: Node): boolean {
 }
 
 /** InjectOverlay writes the config just before </body>, after the content of the page. */
-function readConfig(): string | undefined {
+export function readConfig(): string | undefined {
     return [...document.querySelectorAll(CONFIG)].at(-1)?.textContent ?? undefined;
 }
 
@@ -725,8 +873,3 @@ function styles(outline: OverlayConfig['outline']): string {
     [hidden] { display: none !important; }
 `;
 }
-
-const configText = readConfig();
-const config = parseConfig(configText);
-
-if (config && window.parent !== window) start(config, configText);

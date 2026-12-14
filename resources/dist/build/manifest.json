@@ -1,14 +1,14 @@
 {
   "resources/js/cp.ts": {
-    "file": "assets/cp-Dmr0sXGQ.js",
+    "file": "assets/cp-6Johup0C.js",
     "name": "cp",
     "src": "resources/js/cp.ts",
     "isEntry": true
   },
-  "resources/js/overlay.ts": {
-    "file": "assets/overlay-DxOOWi4x.js",
-    "name": "overlay",
-    "src": "resources/js/overlay.ts",
+  "resources/js/overlay-inline.ts": {
+    "file": "assets/overlay-inline-DsUgXrlr.js",
+    "name": "overlay-inline",
+    "src": "resources/js/overlay-inline.ts",
     "isEntry": true
   }
 }

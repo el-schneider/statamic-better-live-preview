@@ -38,21 +38,54 @@ function page(array $data, string $slug = 'home'): EntryItem
     return $entry;
 }
 
+/** Publish form values as the CP sends them: rows carry `_id`, Bard sets `attrs.id`. */
+function formValues(): array
+{
+    return [
+        'title' => 'Welcome',
+        'intro' => 'A short intro.',
+        'website' => 'https://example.com',
+        'anchor_id' => 'top',
+        'price' => '42',
+        'width' => 'wide',
+        'teaser' => 'Some *markdown*.',
+        'seo' => ['description' => 'Find us here'],
+        'page_builder' => [
+            ['_id' => 'hero-1', 'type' => 'hero', 'enabled' => true, 'heading' => 'Hello there'],
+            ['_id' => 'faq-1', 'type' => 'faq', 'enabled' => true, 'items' => [['_id' => 'q-1', 'question' => 'Why?']]],
+        ],
+        'body' => [
+            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'First '], ['type' => 'text', 'marks' => [['type' => 'bold']], 'text' => 'paragraph']]],
+            ['type' => 'set', 'attrs' => ['id' => 'callout-1', 'enabled' => true, 'values' => ['type' => 'callout', 'title' => 'Heads up']]],
+        ],
+    ];
+}
+
 /**
- * Posts the publish form values to Live Preview, as the CP does, and loads the preview page.
+ * Posts the publish form values to Live Preview, as the CP does.
+ *
+ * @param  array<string, mixed>  $values  Pre-processed publish form values
+ * @param  array<string, mixed>  $extras  Values of Live Preview toolbar inputs
+ * @return array{token: string, url: string}
+ */
+function startLivePreview(EntryItem $entry, array $values, array $extras = []): array
+{
+    return test()->actingAs(editor())->postJson(cp_route('collections.entries.preview.edit', ['pages', $entry->id()]), [
+        'blueprint' => 'page',
+        'preview' => $values,
+        'extras' => $extras,
+    ])->assertOk()->json();
+}
+
+/**
+ * Starts Live Preview and loads the preview page.
  *
  * @param  array<string, mixed>  $values  Pre-processed publish form values
  * @param  array<string, mixed>  $extras  Values of Live Preview toolbar inputs
  */
 function livePreview(EntryItem $entry, array $values, array $extras = []): TestResponse
 {
-    $response = test()->actingAs(editor())->postJson(cp_route('collections.entries.preview.edit', ['pages', $entry->id()]), [
-        'blueprint' => 'page',
-        'preview' => $values,
-        'extras' => $extras,
-    ])->assertOk();
-
-    return test()->get($response->json('url'));
+    return test()->get(startLivePreview($entry, $values, $extras)['url']);
 }
 
 /**

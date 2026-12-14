@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace ElSchneider\BetterLivePreview;
 
+use ElSchneider\BetterLivePreview\Http\Middleware\EncodeLivePreview;
 use ElSchneider\BetterLivePreview\Http\Middleware\InjectOverlay;
+use Illuminate\Routing\Router;
 use Statamic\CP\LivePreview as CoreLivePreview;
 use Statamic\Providers\AddonServiceProvider;
 
@@ -42,6 +44,9 @@ final class ServiceProvider extends AddonServiceProvider
         ], 'better-live-preview-config');
 
         $this->loadJsonTranslationsFrom(__DIR__.'/../lang');
+
+        // Also while disabled: routes that name the alias must still resolve.
+        $this->app->make(Router::class)->aliasMiddleware(EncodeLivePreview::ALIAS, EncodeLivePreview::class);
 
         if (! config('statamic.better-live-preview.enabled', true)) {
             return;

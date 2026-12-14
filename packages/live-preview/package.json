@@ -1,0 +1,33 @@
+{
+    "$schema": "https://www.schemastore.org/package.json",
+    "name": "@el-schneider/statamic-better-live-preview",
+    "version": "0.0.0",
+    "description": "Click-to-edit in Statamic's Live Preview for headless frontends, with the Better Live Preview addon.",
+    "keywords": [
+        "click-to-edit",
+        "headless",
+        "live-preview",
+        "statamic",
+        "visual-editing"
+    ],
+    "homepage": "https://github.com/el-schneider/statamic-better-live-preview#headless",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/el-schneider/statamic-better-live-preview.git",
+        "directory": "packages/live-preview"
+    },
+    "files": [
+        "dist"
+    ],
+    "type": "module",
+    "sideEffects": false,
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        },
+        "./package.json": "./package.json"
+    }
+}

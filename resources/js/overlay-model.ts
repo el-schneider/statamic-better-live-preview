@@ -9,23 +9,50 @@ const COLOR =
  * content, a widget), so the config is checked as untrusted input.
  */
 export function parseConfig(text: string | null | undefined): OverlayConfig | null {
-    let value: unknown;
     try {
-        value = JSON.parse(text ?? 'null');
+        return toConfig(JSON.parse(text ?? 'null'));
     } catch {
         return null;
     }
+}
 
+/** The config the script or the CP's `config` message holds, or null when it is malformed. */
+function toConfig(value: unknown): OverlayConfig | null {
     if (!isRecord(value) || !isRecord(value.map) || !isRecord(value.outline)) return null;
     const { map, outline } = value;
     const isColor = (color: unknown) => typeof color === 'string' && COLOR.test(color);
 
     if (typeof map.ref !== 'string' || !isRecord(map.fields) || !isRecord(map.sets)) return null;
+    if (!Object.values(map.fields).every(isFieldInfo) || !Object.values(map.sets).every(isSetInfo)) return null;
     if (!isColor(outline.color) || !isColor(outline.labelColor)) return null;
     if (outline.haloColor !== null && !isColor(outline.haloColor)) return null;
     if (typeof outline.offset !== 'number' || !(outline.offset >= 0 && outline.offset <= 12)) return null;
 
     return value as unknown as OverlayConfig;
+}
+
+function isFieldInfo(value: unknown): boolean {
+    const strings = (list: unknown) =>
+        list === undefined || (Array.isArray(list) && list.every((item) => typeof item === 'string'));
+
+    return (
+        isRecord(value) &&
+        typeof value.label === 'string' &&
+        typeof value.type === 'string' &&
+        (value.set === undefined || typeof value.set === 'string') &&
+        strings(value.urls) &&
+        strings(value.assets)
+    );
+}
+
+function isSetInfo(value: unknown): boolean {
+    return (
+        isRecord(value) &&
+        typeof value.label === 'string' &&
+        typeof value.type === 'string' &&
+        typeof value.parent === 'string' &&
+        (value.set === undefined || typeof value.set === 'string')
+    );
 }
 
 /** Paths come from the page; `toString` must not find Object.prototype's. */
@@ -152,7 +179,8 @@ export function isParentMessage(data: unknown): data is ParentMessage {
     if (!isRecord(data) || data.source !== 'statamic-better-live-preview' || data.version !== 1) return false;
 
     return (
-        data.type === 'init' ||
+        (data.type === 'init' && typeof data.inspect === 'boolean') ||
+        (data.type === 'config' && toConfig(data.config) !== null) ||
         (data.type === 'inspect' && typeof data.enabled === 'boolean') ||
         (data.type === 'highlight' &&
             (data.path === null || typeof data.path === 'string') &&

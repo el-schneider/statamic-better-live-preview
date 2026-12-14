@@ -1,7 +1,7 @@
 // Shared between the preview overlay and the CP. Types only: a shared runtime module
 // would become a chunk both bundles import, and the overlay must stay one inlinable file.
 
-/** Everything the overlay needs, inlined into the page by InjectOverlay. */
+/** Everything the overlay needs: inlined into the page by InjectOverlay, or sent by the CP to headless pages. */
 export interface OverlayConfig {
     map: FieldMap;
     /** Validated on the server and by parseConfig(); sites can still override them with the custom properties in overlay.ts. */
@@ -40,6 +40,10 @@ export interface SetInfo {
  * The Live Preview frame and the CP talk over postMessage with this protocol. The CP only
  * accepts messages from the Live Preview iframe's window and origin; the overlay only from
  * its parent, answering to the origin that sent `init`.
+ *
+ * A headless overlay has no config of its own: it sets `needsConfig` on `ready`, and the CP
+ * answers with `config`. It asks again after Statamic updated the content and when the page
+ * holds paths its map does not know.
  */
 interface Envelope {
     source: 'statamic-better-live-preview';
@@ -48,12 +52,16 @@ interface Envelope {
 
 /** Preview overlay → CP. */
 export type FrameMessage = Envelope &
-    ({ type: 'ready'; ref: string; paths: string[] } | { type: 'select'; ref: string; path: string });
+    (
+        | { type: 'ready'; ref: string; paths: string[]; needsConfig?: boolean }
+        | { type: 'select'; ref: string; path: string }
+    );
 
 /** CP → preview overlay. */
 export type ParentMessage = Envelope &
     (
-        | { type: 'init' }
+        | { type: 'init'; inspect: boolean }
+        | { type: 'config'; config: OverlayConfig }
         | { type: 'inspect'; enabled: boolean }
         | { type: 'highlight'; path: string | null; reveal: boolean }
     );

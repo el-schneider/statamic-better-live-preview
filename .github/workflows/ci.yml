@@ -48,6 +48,8 @@ jobs:
 
       - run: npm run build
 
+      - run: npm run build:package
+
       - name: The committed build is up to date
         run: git diff --exit-code -- resources/dist
 

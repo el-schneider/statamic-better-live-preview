@@ -16,29 +16,6 @@ beforeEach(function () {
     AssetContainer::make('assets')->disk('assets')->save();
 });
 
-/** Publish form values as the CP sends them: rows carry `_id`, Bard sets `attrs.id`. */
-function formValues(): array
-{
-    return [
-        'title' => 'Welcome',
-        'intro' => 'A short intro.',
-        'website' => 'https://example.com',
-        'anchor_id' => 'top',
-        'price' => '42',
-        'width' => 'wide',
-        'teaser' => 'Some *markdown*.',
-        'seo' => ['description' => 'Find us here'],
-        'page_builder' => [
-            ['_id' => 'hero-1', 'type' => 'hero', 'enabled' => true, 'heading' => 'Hello there'],
-            ['_id' => 'faq-1', 'type' => 'faq', 'enabled' => true, 'items' => [['_id' => 'q-1', 'question' => 'Why?']]],
-        ],
-        'body' => [
-            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'First '], ['type' => 'text', 'marks' => [['type' => 'bold']], 'text' => 'paragraph']]],
-            ['type' => 'set', 'attrs' => ['id' => 'callout-1', 'enabled' => true, 'values' => ['type' => 'callout', 'title' => 'Heads up']]],
-        ],
-    ];
-}
-
 it('marks prose with field paths that name rows by their id', function () {
     $entry = page(['title' => 'Saved title']);
 
@@ -176,20 +153,6 @@ it('keeps the stored entry clean, also when saved after a preview', function () 
     Entry::find('home-id')->save();
 
     expect(file_get_contents($entry->path()))->toContain('Saved title')->not->toMatch(HIDDEN_CHARACTERS);
-});
-
-it('does not mark values in API responses for headless previews', function () {
-    $entry = page([]);
-
-    $token = $this->actingAs(editor())->postJson(cp_route('collections.entries.preview.edit', ['pages', $entry->id()]), [
-        'blueprint' => 'page',
-        'preview' => formValues(),
-    ])->json('token');
-
-    $this->getJson('/api/collections/pages/entries/home-id?token='.$token)
-        ->assertOk()
-        ->assertJsonPath('data.title', 'Welcome')
-        ->assertJsonPath('data.intro', 'A short intro.');
 });
 
 it('marks each value once when the preview reloads from a cache that keeps objects', function () {

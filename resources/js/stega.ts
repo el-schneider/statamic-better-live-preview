@@ -14,8 +14,8 @@ export interface Payload {
 export interface Decoded {
     /** The text without payloads. */
     text: string;
-    /** Each payload with the offset in `text` where it was. */
-    payloads: { payload: Payload; offset: number }[];
+    /** Each payload with the offset in `text` where it was, and where its run of zero-width characters ends in the text as given. */
+    payloads: { payload: Payload; offset: number; rawEnd: number }[];
 }
 
 /** Whether the text may hold a payload: a quick test before decoding. */
@@ -43,7 +43,7 @@ export function decode(text: string): Decoded | null {
         cleaned += text.slice(last, match.index + cut);
         for (const digits of start === -1 ? [] : splitPayloads(match[0].slice(start))) {
             const payload = parse(digits);
-            if (payload) payloads.push({ payload, offset: cleaned.length });
+            if (payload) payloads.push({ payload, offset: cleaned.length, rawEnd: match.index + match[0].length });
         }
         last = match.index + match[0].length;
         stripped = true;
