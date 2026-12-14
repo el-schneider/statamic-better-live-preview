@@ -41,8 +41,9 @@ export interface SetInfo {
  * accepts messages from the Live Preview iframe's window and origin; the overlay only from
  * its parent, answering to the origin that sent `init`.
  *
- * A headless overlay has no config of its own: its `ready` says so, and the CP answers with
- * `config`. It announces `ready` again when the page holds paths its map does not know.
+ * A headless overlay has no config of its own: it sets `needsConfig` on `ready`, and the CP
+ * answers with `config`. It asks again after Statamic updated the content and when the page
+ * holds paths its map does not know.
  */
 interface Envelope {
     source: 'statamic-better-live-preview';
@@ -52,14 +53,14 @@ interface Envelope {
 /** Preview overlay → CP. */
 export type FrameMessage = Envelope &
     (
-        | { type: 'ready'; ref: string; paths: string[]; headless?: boolean }
+        | { type: 'ready'; ref: string; paths: string[]; needsConfig?: boolean }
         | { type: 'select'; ref: string; path: string }
     );
 
 /** CP → preview overlay. */
 export type ParentMessage = Envelope &
     (
-        | { type: 'init' }
+        | { type: 'init'; inspect: boolean }
         | { type: 'config'; config: OverlayConfig }
         | { type: 'inspect'; enabled: boolean }
         | { type: 'highlight'; path: string | null; reveal: boolean }

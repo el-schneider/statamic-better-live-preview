@@ -145,7 +145,7 @@ describe('isParentMessage', () => {
     const outline = { color: '#2563eb', labelColor: '#fff', haloColor: null, offset: 3 };
 
     it('accepts what the CP sends', () => {
-        expect(isParentMessage({ ...envelope, type: 'init' })).toBe(true);
+        expect(isParentMessage({ ...envelope, type: 'init', inspect: true })).toBe(true);
         expect(isParentMessage({ ...envelope, type: 'inspect', enabled: false })).toBe(true);
         expect(isParentMessage({ ...envelope, type: 'inspect', enabled: true })).toBe(true);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: 'title', reveal: false })).toBe(true);
@@ -155,10 +155,11 @@ describe('isParentMessage', () => {
 
     it('rejects anything else', () => {
         expect(isParentMessage('init')).toBe(false);
+        expect(isParentMessage({ ...envelope, type: 'init' })).toBe(false);
         expect(isParentMessage({ ...envelope, type: 'inspect', enabled: 'false' })).toBe(false);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: ['title'], reveal: false })).toBe(false);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: 'title' })).toBe(false);
-        expect(isParentMessage({ source: 'other', version: 1, type: 'init' })).toBe(false);
+        expect(isParentMessage({ source: 'other', version: 1, type: 'init', inspect: true })).toBe(false);
         expect(isParentMessage({ ...envelope, type: 'config' })).toBe(false);
         expect(
             isParentMessage({ ...envelope, type: 'config', config: { map, outline: { ...outline, color: 'red}' } } }),

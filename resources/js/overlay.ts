@@ -73,6 +73,8 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
     let scans = 0;
     /** Paths in the page's payloads that the map lacks: a headless page rendered sets the map predates. */
     let unknown: string[] = [];
+    /** Statamic updated a headless page's content since its last config, which may add assets and links to the map. */
+    let contentUpdated = false;
     // Every listener goes with stop().
     const listeners = new AbortController();
     const { signal } = listeners;
@@ -400,6 +402,8 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
     // --- Events --------------------------------------------------------------------------
 
     function setEnabled(next: boolean): void {
+        // While Inspect was off, the CP sent no config.
+        const askForConfig = next && !enabled && needsConfig();
         enabled = next;
         if (!enabled) {
             pinned = null;
@@ -409,6 +413,7 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         }
         if (parentOrigin) mount();
         schedule();
+        if (askForConfig) announce(true);
     }
 
     function update(): void {
@@ -540,7 +545,13 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
     addEventListener(
         'message',
         (event: MessageEvent<unknown>) => {
-            if (event.source !== window.parent || event.origin === 'null' || !isParentMessage(event.data)) return;
+            if (event.source !== window.parent || event.origin === 'null') return;
+            if (headless && event.origin === parentOrigin && isContentUpdate(event.data)) {
+                contentUpdated = true;
+                announce(true);
+                return;
+            }
+            if (!isParentMessage(event.data)) return;
             // The first `init` names the CP's origin; later messages must come from it.
             if (parentOrigin === null && event.data.type === 'init' && (cpOrigin ?? event.origin) === event.origin) {
                 parentOrigin = event.origin;
@@ -548,14 +559,16 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
             if (event.origin !== parentOrigin) return;
 
             if (event.data.type === 'init') {
-                if (enabled) mount();
+                setEnabled(event.data.inspect);
                 return;
             }
 
             if (event.data.type === 'config') {
+                if (!headless) return;
+                contentUpdated = false;
                 const text = JSON.stringify(event.data.config);
-                // Every `ready` fetches the config anew; the same one needs no rescan.
-                if (!headless || text === configText) return;
+                // The map did not change: nothing to rescan.
+                if (text === configText) return;
                 configText = text;
                 configure(event.data.config);
                 refresh();
@@ -647,14 +660,26 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
 
     let announced = '';
 
-    /** Tells the CP which paths the page renders, whenever they change; a headless page also gets a new map then. */
-    function announce(): void {
+    /** Whether a headless page needs a (new) config: it has none, its content changed, or it renders paths the map lacks. */
+    function needsConfig(): boolean {
+        return headless && (configText === undefined || contentUpdated || unknown.length > 0);
+    }
+
+    /** Tells the CP which paths the page renders, and whether it needs a config, whenever that changes. */
+    function announce(force = false): void {
         const paths = [...new Set([...[...marks.values(), ...links.values()].flat(), ...regionOf.keys()])];
-        const key = JSON.stringify([map.ref, paths, unknown]);
-        if (key === announced) return;
+        const key = JSON.stringify([map.ref, paths, unknown, needsConfig()]);
+        if (key === announced && !force) return;
 
         announced = key;
-        const ready: FrameMessage = { source: SOURCE, version: 1, type: 'ready', ref: map.ref, paths, headless };
+        const ready: FrameMessage = {
+            source: SOURCE,
+            version: 1,
+            type: 'ready',
+            ref: map.ref,
+            paths,
+            needsConfig: needsConfig(),
+        };
         // InjectOverlay's page cannot know the CP's origin before it answers; it is served for Live Preview requests only.
         window.parent.postMessage(ready, parentOrigin ?? cpOrigin ?? '*');
     }
@@ -707,6 +732,13 @@ function copyWithoutPayloads(event: ClipboardEvent): void {
     event.clipboardData.setData('text/plain', decode(text)?.text ?? text);
     if (html) event.clipboardData.setData('text/html', decode(html)?.text ?? html);
     event.preventDefault();
+}
+
+/** Statamic's message to a `refresh: false` frame after the editor changed the content. */
+function isContentUpdate(data: unknown): boolean {
+    return (
+        typeof data === 'object' && data !== null && (data as { name?: unknown }).name === 'statamic.preview.updated'
+    );
 }
 
 function holdsConfig(node: Node): boolean {

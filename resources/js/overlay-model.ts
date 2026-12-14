@@ -179,7 +179,7 @@ export function isParentMessage(data: unknown): data is ParentMessage {
     if (!isRecord(data) || data.source !== 'statamic-better-live-preview' || data.version !== 1) return false;
 
     return (
-        data.type === 'init' ||
+        (data.type === 'init' && typeof data.inspect === 'boolean') ||
         (data.type === 'config' && toConfig(data.config) !== null) ||
         (data.type === 'inspect' && typeof data.enabled === 'boolean') ||
         (data.type === 'highlight' &&

@@ -47,34 +47,31 @@ describe('headless overlay', () => {
         const before = document.body.innerHTML;
         stop = start(null, CP);
 
-        fromCp({ type: 'init' });
+        fromCp({ type: 'init', inspect: true });
         fromCp({ type: 'config', config });
 
         expect(document.body.innerHTML).toBe(before);
     });
 
-    it('asks for the config, then reports the paths the page renders', () => {
+    it('asks for the config once, then reports the paths the page renders', () => {
         stop = start(null, CP);
 
-        expect(posted).toEqual([{ ...envelope, type: 'ready', ref: '', paths: [], headless: true }]);
+        expect(posted).toEqual([{ ...envelope, type: 'ready', ref: '', paths: [], needsConfig: true }]);
 
-        fromCp({ type: 'init' });
+        fromCp({ type: 'init', inspect: true });
         fromCp({ type: 'config', config });
 
-        expect(posted.at(-1)).toEqual({
-            ...envelope,
-            type: 'ready',
-            ref: 'entry::1',
-            paths: ['title'],
-            headless: true,
-        });
-        expect(targets).toEqual(posted.map(() => CP));
+        expect(posted).toEqual([
+            { ...envelope, type: 'ready', ref: '', paths: [], needsConfig: true },
+            { ...envelope, type: 'ready', ref: 'entry::1', paths: ['title'], needsConfig: false },
+        ]);
+        expect(targets).toEqual([CP, CP]);
     });
 
     it('takes no config from origins other than the CP', () => {
         stop = start(null, CP);
 
-        fromCp({ type: 'init' }, 'https://evil.test');
+        fromCp({ type: 'init', inspect: true }, 'https://evil.test');
         fromCp({ type: 'config', config }, 'https://evil.test');
 
         expect(posted).toHaveLength(1);
@@ -83,8 +80,9 @@ describe('headless overlay', () => {
 
     it('asks again when the page renders paths the map lacks', async () => {
         stop = start(null, CP);
-        fromCp({ type: 'init' });
+        fromCp({ type: 'init', inspect: true });
         fromCp({ type: 'config', config: { ...config, map: { ...config.map, fields: {} } } });
+        expect(posted.at(-1)).toMatchObject({ type: 'ready', needsConfig: true });
         const count = posted.length;
 
         // The same config again (the answer to that `ready`) changes nothing.
@@ -93,6 +91,44 @@ describe('headless overlay', () => {
 
         document.body.append(Object.assign(document.createElement('p'), { textContent: `Intro${hidden('intro')}` }));
         await vi.waitFor(() => expect(posted).toHaveLength(count + 1));
+        expect(posted.at(-1)).toMatchObject({ type: 'ready', needsConfig: true });
+    });
+
+    it('asks again after Statamic updated the content, which may bring assets and links', () => {
+        const updated = { name: 'statamic.preview.updated', url: 'https://site.test/', token: 'abc' };
+        stop = start(null, CP);
+        fromCp({ type: 'init', inspect: true });
+        fromCp({ type: 'config', config });
+        const count = posted.length;
+
+        window.dispatchEvent(
+            new MessageEvent('message', { data: updated, origin: 'https://evil.test', source: window }),
+        );
+        expect(posted).toHaveLength(count);
+
+        window.dispatchEvent(new MessageEvent('message', { data: updated, origin: CP, source: window }));
+        expect(posted.at(-1)).toMatchObject({ type: 'ready', needsConfig: true });
+
+        // Every edit asks, even while the last answer is on its way.
+        window.dispatchEvent(new MessageEvent('message', { data: updated, origin: CP, source: window }));
+        expect(posted).toHaveLength(count + 2);
+
+        fromCp({ type: 'config', config });
+        expect(posted).toHaveLength(count + 2);
+    });
+
+    it('stays idle with Inspect off until it is switched on', () => {
+        stop = start(null, CP);
+        fromCp({ type: 'init', inspect: false });
+
+        expect(document.querySelector('better-live-preview')).toBeNull();
+        expect(posted).toHaveLength(1);
+
+        fromCp({ type: 'inspect', enabled: true });
+
+        expect(document.querySelector('better-live-preview')).not.toBeNull();
+        expect(posted).toHaveLength(2);
+        expect(posted.at(-1)).toMatchObject({ type: 'ready', needsConfig: true });
     });
 
     it('copies text without payloads', () => {
@@ -139,7 +175,7 @@ describe('headless overlay', () => {
     it('tells apart fields that share a text node by the caret, payloads included', () => {
         document.body.innerHTML = `<p>Hello${hidden('title')} World${hidden('intro')}</p>`;
         stop = start(null, CP);
-        fromCp({ type: 'init' });
+        fromCp({ type: 'init', inspect: true });
         fromCp({ type: 'config', config });
         const text = document.querySelector('p')!.firstChild as Text;
         const clickAt = (offset: number) => {
@@ -159,7 +195,7 @@ describe('stop', () => {
     it('removes the overlay and stops listening', async () => {
         const sheets = document.adoptedStyleSheets.length;
         stop = start(null, CP);
-        fromCp({ type: 'init' });
+        fromCp({ type: 'init', inspect: true });
         expect(document.querySelector('better-live-preview')).not.toBeNull();
 
         stop();
@@ -179,7 +215,7 @@ describe('inline overlay', () => {
 
         expect(document.querySelector('h1')?.textContent).toBe('Welcome');
         expect(document.querySelector('img')?.getAttribute('alt')).toBe('Hero');
-        expect(posted).toEqual([{ ...envelope, type: 'ready', ref: 'entry::1', paths: ['title'], headless: false }]);
+        expect(posted).toEqual([{ ...envelope, type: 'ready', ref: 'entry::1', paths: ['title'], needsConfig: false }]);
         // InjectOverlay serves the page to Live Preview requests only; the CP's origin is unknown before `init`.
         expect(targets).toEqual(['*']);
     });
