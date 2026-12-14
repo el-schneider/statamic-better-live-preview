@@ -3,3 +3,31 @@
 All notable changes to `statamic-better-live-preview` will be documented in this file.
 
 ## Unreleased
+
+## [v0.2.0](https://github.com/el-schneider/statamic-better-live-preview/compare/v0.1.1...v0.2.0) - 2026-12-14
+
+### Added
+
+- Headless frontends: click-to-edit for sites that render content from the REST API, GraphQL or their own endpoints. Turn it on with `BETTER_LIVE_PREVIEW_HEADLESS=true`, or add the `better-live-preview` middleware to your own API routes. Responses without a Live Preview token stay clean.
+- npm package [`@el-schneider/statamic-better-live-preview`](https://www.npmjs.com/package/@el-schneider/statamic-better-live-preview) with `enableLivePreview()` and `stegaClean()`. It works with React, Next.js, Vue, Nuxt and plain JavaScript, and leaves the page's DOM untouched, so hydration keeps working. Setup: https://github.com/el-schneider/statamic-better-live-preview#headless
+
+## [v0.1.1](https://github.com/el-schneider/statamic-better-live-preview/compare/v0.1.0...v0.1.1) - 2026-12-13
+
+### Fixed
+
+- Toggling **Inspect** off in the Live Preview toolbar disables hover outlines, pointer styles, and click interception immediately, including on `refresh: false` hot-reload targets and pop-out windows.
+- Toggling **Inspect** on activates the overlay on `refresh: false` targets even when toggled while a preview request is loading or after navigating inside the preview frame.
+- Entries without replicator, Bard, or grid sets encode empty `sets` as a JSON object so the overlay initializes on entries without sets.
+
+## v0.1.0 - 2026-12-12
+
+Initial release for Statamic 6.
+
+### Added
+
+- Click text, images, links and blocks in Live Preview to open their field in the Control Panel, with hover outlines and blueprint breadcrumb labels. No template changes.
+- Hold Alt (⌥) to select the surrounding set instead of an individual field.
+- Reverse highlighting when hovering a field in the form, **Show in preview** action on fields and sets, and support for the pop-out preview window.
+- **Inspect** and **Follow focus** switches in the Live Preview toolbar, remembered per browser.
+- Config (`config/statamic/better-live-preview.php`) for toggling the addon, ignoring field handles with wildcards, and styling the outline (also overridable via CSS custom properties).
+- Zero production footprint: runs only on Live Preview requests, strips invisible markers from non-HTML responses, and leaves static caches and API/GraphQL responses untouched.
