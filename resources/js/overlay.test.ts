@@ -22,11 +22,17 @@ function fromCp(data: object, origin = CP): void {
 }
 
 let posted: FrameMessage[];
+/** The targetOrigin of each posted message. */
+let targets: unknown[];
 let stop: () => void;
 
 beforeEach(() => {
     posted = [];
-    vi.spyOn(window, 'postMessage').mockImplementation((message: unknown) => posted.push(message as FrameMessage));
+    targets = [];
+    vi.spyOn(window, 'postMessage').mockImplementation((message: unknown, target?: unknown) => {
+        posted.push(message as FrameMessage);
+        targets.push(target);
+    });
     document.body.innerHTML = `<h1>Welcome${hidden('title')}</h1><img alt="Hero${hidden('title')}">`;
 });
 
@@ -39,7 +45,7 @@ afterEach(() => {
 describe('headless overlay', () => {
     it('leaves the payloads in the DOM that the frontend rendered', () => {
         const before = document.body.innerHTML;
-        stop = start(null, [CP]);
+        stop = start(null, CP);
 
         fromCp({ type: 'init' });
         fromCp({ type: 'config', config });
@@ -48,7 +54,7 @@ describe('headless overlay', () => {
     });
 
     it('asks for the config, then reports the paths the page renders', () => {
-        stop = start(null, [CP]);
+        stop = start(null, CP);
 
         expect(posted).toEqual([{ ...envelope, type: 'ready', ref: '', paths: [], headless: true }]);
 
@@ -62,10 +68,11 @@ describe('headless overlay', () => {
             paths: ['title'],
             headless: true,
         });
+        expect(targets).toEqual(posted.map(() => CP));
     });
 
     it('takes no config from origins other than the CP', () => {
-        stop = start(null, [CP]);
+        stop = start(null, CP);
 
         fromCp({ type: 'init' }, 'https://evil.test');
         fromCp({ type: 'config', config }, 'https://evil.test');
@@ -75,7 +82,7 @@ describe('headless overlay', () => {
     });
 
     it('asks again when the page renders paths the map lacks', async () => {
-        stop = start(null, [CP]);
+        stop = start(null, CP);
         fromCp({ type: 'init' });
         fromCp({ type: 'config', config: { ...config, map: { ...config.map, fields: {} } } });
         const count = posted.length;
@@ -89,7 +96,7 @@ describe('headless overlay', () => {
     });
 
     it('copies text without payloads', () => {
-        stop = start(null, [CP]);
+        stop = start(null, CP);
         const selection = getSelection()!;
         selection.selectAllChildren(document.querySelector('h1')!);
         const event = new ClipboardEvent('copy', {
@@ -106,7 +113,7 @@ describe('headless overlay', () => {
     });
 
     it('leaves the copy to a site’s own handler, and to plain text without getHTML()', () => {
-        stop = start(null, [CP]);
+        stop = start(null, CP);
         getSelection()!.selectAllChildren(document.querySelector('h1')!);
         const copy = () =>
             new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
@@ -131,7 +138,7 @@ describe('headless overlay', () => {
 
     it('tells apart fields that share a text node by the caret, payloads included', () => {
         document.body.innerHTML = `<p>Hello${hidden('title')} World${hidden('intro')}</p>`;
-        stop = start(null, [CP]);
+        stop = start(null, CP);
         fromCp({ type: 'init' });
         fromCp({ type: 'config', config });
         const text = document.querySelector('p')!.firstChild as Text;
@@ -151,7 +158,7 @@ describe('headless overlay', () => {
 describe('stop', () => {
     it('removes the overlay and stops listening', async () => {
         const sheets = document.adoptedStyleSheets.length;
-        stop = start(null, [CP]);
+        stop = start(null, CP);
         fromCp({ type: 'init' });
         expect(document.querySelector('better-live-preview')).not.toBeNull();
 
@@ -173,5 +180,7 @@ describe('inline overlay', () => {
         expect(document.querySelector('h1')?.textContent).toBe('Welcome');
         expect(document.querySelector('img')?.getAttribute('alt')).toBe('Hero');
         expect(posted).toEqual([{ ...envelope, type: 'ready', ref: 'entry::1', paths: ['title'], headless: false }]);
+        // InjectOverlay serves the page to Live Preview requests only; the CP's origin is unknown before `init`.
+        expect(targets).toEqual(['*']);
     });
 });

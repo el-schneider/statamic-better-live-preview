@@ -37,10 +37,10 @@ interface Drawn {
 
 /**
  * Starts the overlay with the config InjectOverlay inlined, or headless without one: the CP
- * sends it then. `cpOrigins` limits which parent origins the overlay talks to. The returned
- * function removes the overlay again.
+ * sends it then. With `cpOrigin`, the overlay talks to no other parent. The returned function
+ * removes the overlay again.
  */
-export function start(config: OverlayConfig | null, cpOrigins?: string[]): () => void {
+export function start(config: OverlayConfig | null, cpOrigin?: string): () => void {
     const headless = config === null;
     // Hot reloads (targets with `refresh: false`) bring a new map with the new body.
     let { map, outline } = config ?? UNCONFIGURED;
@@ -542,7 +542,7 @@ export function start(config: OverlayConfig | null, cpOrigins?: string[]): () =>
         (event: MessageEvent<unknown>) => {
             if (event.source !== window.parent || event.origin === 'null' || !isParentMessage(event.data)) return;
             // The first `init` names the CP's origin; later messages must come from it.
-            if (parentOrigin === null && event.data.type === 'init' && (cpOrigins?.includes(event.origin) ?? true)) {
+            if (parentOrigin === null && event.data.type === 'init' && (cpOrigin ?? event.origin) === event.origin) {
                 parentOrigin = event.origin;
             }
             if (event.origin !== parentOrigin) return;
@@ -655,9 +655,8 @@ export function start(config: OverlayConfig | null, cpOrigins?: string[]): () =>
 
         announced = key;
         const ready: FrameMessage = { source: SOURCE, version: 1, type: 'ready', ref: map.ref, paths, headless };
-        // The CP answers from its own origin, which the overlay cannot know before.
-        for (const origin of parentOrigin ? [parentOrigin] : (cpOrigins ?? ['*']))
-            window.parent.postMessage(ready, origin);
+        // InjectOverlay's page cannot know the CP's origin before it answers; it is served for Live Preview requests only.
+        window.parent.postMessage(ready, parentOrigin ?? cpOrigin ?? '*');
     }
 
     // Headless pages keep their payloads; copied text leaves them behind.

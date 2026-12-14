@@ -16,24 +16,36 @@ export interface RefreshEvent {
 }
 
 export interface LivePreviewOptions {
+    /**
+     * The Control Panel's origin or any URL on it, e.g. `https://cms.example.com/cp`. The page
+     * talks to no other page that frames it: the script runs for every visitor.
+     */
+    cpOrigin: string;
     /** Refetches the content after an edit, for targets with `refresh: false`. Reloads the page when omitted. */
     onRefresh?: (event: RefreshEvent) => void | Promise<void>;
-    /** The Control Panel's origin (or origins). When omitted, the page talks to whichever page frames it. */
-    cpOrigin?: string | string[];
 }
 
+let warned = false;
+
 /** Starts the overlay inside the Live Preview frame and does nothing elsewhere. Returns a function that stops it. */
-export function enableLivePreview(options: LivePreviewOptions = {}): () => void {
+export function enableLivePreview(options: LivePreviewOptions): () => void {
     if (typeof window === 'undefined' || window.parent === window) return () => {};
 
-    const cpOrigins = options.cpOrigin === undefined ? undefined : [options.cpOrigin].flat();
+    const cpOrigin = originOf(options?.cpOrigin);
+    if (!cpOrigin) {
+        // An unset environment variable must not break the page.
+        if (!warned) console.warn('enableLivePreview() needs the Control Panel URL as `cpOrigin`.');
+        warned = true;
+        return () => {};
+    }
+
     const listeners = new AbortController();
     let stopOverlay: (() => void) | undefined;
 
     addEventListener(
         'message',
         (event: MessageEvent<unknown>) => {
-            if (event.source !== window.parent || (cpOrigins && !cpOrigins.includes(event.origin))) return;
+            if (event.source !== window.parent || event.origin !== cpOrigin) return;
             const refresh = toRefreshEvent(event.data);
             if (!refresh) return;
 
@@ -45,7 +57,7 @@ export function enableLivePreview(options: LivePreviewOptions = {}): () => void 
 
     // Loaded on demand: visitors outside Live Preview never download the overlay.
     void import('../../../resources/js/overlay').then(({ start }) => {
-        if (!listeners.signal.aborted) stopOverlay = start(null, cpOrigins);
+        if (!listeners.signal.aborted) stopOverlay = start(null, cpOrigin);
     });
 
     return () => {
@@ -66,6 +78,16 @@ export function stegaClean<T>(value: T): T {
     }
 
     return value;
+}
+
+/** The origin of a URL; null for anything else, including opaque origins like `null`. */
+function originOf(url: unknown): string | null {
+    try {
+        const { origin } = new URL(url as string);
+        return origin === 'null' ? null : origin;
+    } catch {
+        return null;
+    }
 }
 
 function toRefreshEvent(data: unknown): RefreshEvent | null {
