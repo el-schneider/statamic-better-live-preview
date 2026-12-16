@@ -144,6 +144,20 @@ final class PreviewEncoder
         return true;
     }
 
+    /**
+     * @param  array<mixed>  $node
+     */
+    private static function isCode(array $node): bool
+    {
+        foreach (is_array($node['marks'] ?? null) ? $node['marks'] : [] as $mark) {
+            if (is_array($mark) && ($mark['type'] ?? null) === 'code') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function value(Field $field, mixed $value, string $path, ?string $set): mixed
     {
         $fieldtype = $field->fieldtype();
@@ -265,7 +279,7 @@ final class PreviewEncoder
             }
 
             if (($node['type'] ?? null) === 'text') {
-                if (is_string($node['text'] ?? null) && trim($node['text']) !== '') {
+                if (is_string($node['text'] ?? null) && trim($node['text']) !== '' && ! self::isCode($node)) {
                     $last = $index;
                 }
 

@@ -306,6 +306,30 @@ it('leaves Markdown unmarked when its parser fails', function () {
     Exceptions::assertReported(InvalidArgumentException::class);
 });
 
+it('places the Bard payload in the last text that is not code', function (array $content, int $index, string $marked) {
+    $entry = page(['body' => [['type' => 'paragraph', 'content' => $content]]]);
+
+    PreviewEncoder::encode($entry, []);
+
+    $text = $content[$index]['text'];
+    $content[$index]['text'] = $marked.Stega::encode(['path' => 'body']).substr($text, strlen($marked));
+
+    expect($entry->get('body')[0]['content'])->toBe($content);
+})->with([
+    'trailing punctuation and space' => [[['type' => 'text', 'text' => 'Ends here. ']], 0, 'Ends here'],
+    'inline code at the end' => [[['type' => 'text', 'text' => 'Run '], ['type' => 'text', 'text' => 'php artisan', 'marks' => [['type' => 'code']]]], 0, 'Run'],
+    'hard break at the end' => [[['type' => 'text', 'text' => 'Line one.'], ['type' => 'hardBreak']], 0, 'Line one'],
+    'text after a hard break' => [[['type' => 'text', 'text' => 'Line one'], ['type' => 'hardBreak'], ['type' => 'text', 'text' => 'Line two!']], 2, 'Line two'],
+]);
+
+it('leaves Bard code alone', function () {
+    $entry = page(['body' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'php artisan', 'marks' => [['type' => 'code']]]]]]]);
+
+    PreviewEncoder::encode($entry, []);
+
+    expect($entry->get('body')[0]['content'][0]['text'])->toBe('php artisan');
+});
+
 it('leaves Bard code blocks alone', function () {
     $body = [['type' => 'codeBlock', 'content' => [['type' => 'text', 'text' => 'echo 1;']]]];
 
