@@ -8,7 +8,9 @@ use ElSchneider\BetterLivePreview\Http\Middleware\EncodeLivePreview;
 use ElSchneider\BetterLivePreview\Http\Middleware\InjectOverlay;
 use Illuminate\Routing\Router;
 use Statamic\CP\LivePreview as CoreLivePreview;
+use Statamic\Fields\FieldtypeRepository;
 use Statamic\Providers\AddonServiceProvider;
+use Statamic\Statamic;
 
 final class ServiceProvider extends AddonServiceProvider
 {
@@ -47,6 +49,9 @@ final class ServiceProvider extends AddonServiceProvider
 
         // Also while disabled: routes that name the alias must still resolve.
         $this->app->make(Router::class)->aliasMiddleware(EncodeLivePreview::ALIAS, EncodeLivePreview::class);
+
+        // Show in preview for every fieldtype, addons' included; read per request, after all of them registered.
+        Statamic::provideToScript(['betterLivePreview' => fn () => ['fieldtypes' => app(FieldtypeRepository::class)->handles()->values()->all()]]);
 
         if (! config('statamic.better-live-preview.enabled', true)) {
             return;
