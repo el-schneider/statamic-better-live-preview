@@ -246,12 +246,12 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
             if (!own.length) continue;
 
             let region = commonAncestor(own.map(([element]) => element));
-            if (LANDMARKS.has(region.tagName) || !holdsOnly(path, region)) continue;
+            if (isLandmark(region) || !holdsOnly(path, region)) continue;
 
             if (Object.hasOwn(map.sets, path)) {
                 while (
                     region.parentElement &&
-                    !LANDMARKS.has(region.parentElement.tagName) &&
+                    !isLandmark(region.parentElement) &&
                     holdsOnly(path, region.parentElement)
                 ) {
                     region = region.parentElement;
@@ -778,6 +778,13 @@ function separator(): HTMLElement {
     element.setAttribute('aria-hidden', 'true');
     element.textContent = '›';
     return element;
+}
+
+/** Page landmarks. A header or footer inside sectioning content belongs to that content, as in HTML-AAM. */
+function isLandmark(element: Element): boolean {
+    if (!LANDMARKS.has(element.tagName)) return false;
+    if (element.tagName !== 'HEADER' && element.tagName !== 'FOOTER') return true;
+    return !element.parentElement?.closest('article, aside, main, nav, section');
 }
 
 function commonAncestor(elements: Element[]): Element {

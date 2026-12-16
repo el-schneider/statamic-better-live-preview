@@ -228,6 +228,15 @@ describe('unmarked images and links in a set', () => {
         expect(clickOn('#own')).toMatchObject({ type: 'select', path: 'blocks.a.image' });
         expect(clickOn('#about')).toMatchObject({ type: 'select', path: 'blocks.a.link' });
     });
+
+    it('take the region of a set whose marks sit in its section’s header, which is no landmark', () => {
+        document.body.innerHTML = `<header><p>Site</p></header><section><header><h2>Card${hidden('blocks.a.title')}</h2><p>Text${hidden('blocks.a.text')}</p></header><ul><li id="member">Member</li></ul></section>`;
+        stop = start(sets);
+        fromCp({ type: 'init', inspect: true });
+
+        expect(clickOn('#member')).toMatchObject({ type: 'select', path: 'blocks.a' });
+        expect(clickOn('body > header p')).toBeUndefined();
+    });
 });
 
 describe('field attribute', () => {
