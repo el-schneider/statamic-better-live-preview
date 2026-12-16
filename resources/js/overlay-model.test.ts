@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { breadcrumb, createUrlMatcher, isParentMessage, parseConfig, setFieldsOfKind } from './overlay-model';
+import { breadcrumb, createUrlMatcher, isParentMessage, parseConfig } from './overlay-model';
 import type { FieldMap } from './types';
 
 const map: FieldMap = {
@@ -47,13 +47,6 @@ describe('breadcrumb', () => {
 
     it('knows no inherited keys', () => {
         expect(breadcrumb(map, 'toString')).toEqual([]);
-    });
-});
-
-describe('setFieldsOfKind', () => {
-    it('finds a set’s media and link fields', () => {
-        expect(setFieldsOfKind(map, 'page_builder.a.cards.b', 'media')).toEqual(['page_builder.a.cards.b.image']);
-        expect(setFieldsOfKind(map, 'page_builder.a.cards.b', 'link')).toEqual(['page_builder.a.cards.b.entry']);
     });
 });
 

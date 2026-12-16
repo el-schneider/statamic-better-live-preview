@@ -121,6 +121,7 @@ const layout = stegaClean(entry.layout); // also cleans arrays and plain objects
 
 ## Limits
 
+- Images and links whose URL doesn't match a field select their set.
 - Table cells and list items that templates compare as data (`yes`/`no`, `✓`) carry a marker like other text; add their fields to `ignore_handles`.
 
 ## Requirements

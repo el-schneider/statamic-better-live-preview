@@ -85,17 +85,6 @@ export function breadcrumb(map: FieldMap, path: string): string[] {
     return parts;
 }
 
-/** The set's own fields (not those of nested sets) that render as media or as links. */
-export function setFieldsOfKind(map: FieldMap, set: string, kind: 'media' | 'link'): string[] {
-    return Object.entries(map.fields)
-        .filter(
-            ([, field]) =>
-                field.set === set &&
-                (kind === 'media' ? field.type === 'assets' : !!field.urls?.length && field.type !== 'assets'),
-        )
-        .map(([path]) => path);
-}
-
 /**
  * Finds the fields whose assets or linked items a URL points to. Matches direct URLs by
  * path, Glide cache URLs by the asset path inside them and Glide asset routes by their

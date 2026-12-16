@@ -191,6 +191,45 @@ describe('headless overlay', () => {
     });
 });
 
+describe('unmarked images and links in a set', () => {
+    const sets: OverlayConfig = {
+        ...config,
+        map: {
+            ref: 'entry::1',
+            fields: {
+                blocks: { label: 'Blocks', type: 'replicator' },
+                'blocks.a.title': { label: 'Title', type: 'text', set: 'blocks.a' },
+                'blocks.a.text': { label: 'Text', type: 'textarea', set: 'blocks.a' },
+                'blocks.a.image': {
+                    label: 'Image',
+                    type: 'assets',
+                    set: 'blocks.a',
+                    urls: ['/assets/a.jpg'],
+                    assets: ['assets::a.jpg'],
+                },
+                'blocks.a.link': { label: 'Link', type: 'entries', set: 'blocks.a', urls: ['/about'] },
+            },
+            sets: { 'blocks.a': { label: 'Card', type: 'card', parent: 'blocks' } },
+        },
+    };
+    const clickOn = (selector: string) => {
+        posted = [];
+        document.querySelector(selector)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        return posted.at(-1);
+    };
+
+    it('select the set when their URL matches no field', () => {
+        document.body.innerHTML = `<div><h2>Card${hidden('blocks.a.title')}</h2><p>Text${hidden('blocks.a.text')}</p><img src="/assets/other.jpg"><img id="own" src="/assets/a.jpg"><a href="/elsewhere">More</a><a id="about" href="/about">About</a></div>`;
+        stop = start(sets);
+        fromCp({ type: 'init', inspect: true });
+
+        expect(clickOn('img')).toMatchObject({ type: 'select', path: 'blocks.a' });
+        expect(clickOn('a')).toMatchObject({ type: 'select', path: 'blocks.a' });
+        expect(clickOn('#own')).toMatchObject({ type: 'select', path: 'blocks.a.image' });
+        expect(clickOn('#about')).toMatchObject({ type: 'select', path: 'blocks.a.link' });
+    });
+});
+
 describe('stop', () => {
     it('removes the overlay and stops listening', async () => {
         const sheets = document.adoptedStyleSheets.length;
