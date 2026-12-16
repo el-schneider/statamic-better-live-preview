@@ -14,6 +14,8 @@ const SOURCE = 'statamic-better-live-preview';
 const HOVER_ATTRIBUTE = 'data-better-live-preview-hover';
 const LABELLED_ATTRIBUTES = new Set(['alt', 'title', 'aria-label', 'placeholder']);
 const LANDMARKS = new Set(['HTML', 'BODY', 'MAIN', 'HEADER', 'FOOTER', 'NAV', 'ASIDE']);
+/** Fieldtypes that render linked items, often as cards. */
+const RELATIONS = new Set(['entries', 'terms']);
 const MEDIA = 'img, picture, video, svg, figure, canvas, iframe';
 const URL_ELEMENTS = 'a[href], img, source, video';
 const CONFIG = 'script[type="application/json"]#better-live-preview-config';
@@ -182,38 +184,50 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
 
     /**
      * A region is the lowest common ancestor of a set's (or a multi-block field's) marked
-     * elements. Set regions widen as long as they hold nothing marked from elsewhere, so images
-     * and buttons around a block's text belong to the block. Paths whose elements interleave
-     * with other fields get no region.
+     * elements, or of a relation field's links. Set and relation regions widen as long as they
+     * hold nothing marked from elsewhere, so images and buttons around a block's text belong to
+     * the block. Paths whose elements interleave with other fields get no region.
      */
     function computeRegions(): void {
         regions = new Map();
         regionOf = new Map();
 
         const marked = [...marks];
+        const linked = [...links];
         const within = (path: string, candidate: string) => candidate === path || candidate.startsWith(path + '.');
-        const holdsOnly = (path: string, region: Element) =>
-            marked.every(
+        const holdsOnly = (path: string, region: Element, elements = marked) =>
+            elements.every(
                 ([element, paths]) => !region.contains(element) || paths.some((candidate) => within(path, candidate)),
             );
         const counts = new Map<string, number>();
         for (const paths of marks.values()) for (const path of paths) counts.set(path, (counts.get(path) ?? 0) + 1);
 
-        const paths = [...Object.keys(map.sets), ...[...counts].filter(([, count]) => count > 1).map(([path]) => path)];
+        const relations = Object.keys(map.fields).filter((path) => RELATIONS.has(map.fields[path].type));
+        const paths = [
+            ...Object.keys(map.sets),
+            ...[...counts].filter(([, count]) => count > 1).map(([path]) => path),
+            ...relations,
+        ];
 
         for (const path of paths) {
+            const relation = relations.includes(path);
+            // A relation field's region: the block around its counting links outside the chrome, widened like a set's while it holds no other field's marks or links.
+            const elements = relation ? [...marked, ...linked] : marked;
+            const placing = relation
+                ? linked.filter(([element]) => !inChrome(element) && pathsOf(element).includes(path))
+                : marked;
             // Elements that also point elsewhere (a link to a page several fields link to) don't place the region.
-            const own = marked.filter(([, candidates]) => candidates.every((candidate) => within(path, candidate)));
+            const own = placing.filter(([, candidates]) => candidates.every((candidate) => within(path, candidate)));
             if (!own.length) continue;
 
             let region = commonAncestor(own.map(([element]) => element));
-            if (LANDMARKS.has(region.tagName) || !holdsOnly(path, region)) continue;
+            if (LANDMARKS.has(region.tagName) || !holdsOnly(path, region, elements)) continue;
 
-            if (Object.hasOwn(map.sets, path)) {
+            if (relation || Object.hasOwn(map.sets, path)) {
                 while (
                     region.parentElement &&
                     !LANDMARKS.has(region.parentElement.tagName) &&
-                    holdsOnly(path, region.parentElement)
+                    holdsOnly(path, region.parentElement, elements)
                 ) {
                     region = region.parentElement;
                 }
@@ -237,7 +251,9 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
             const paths = pathsOf(element);
             if (paths.length) {
                 const path = pickPath(element, paths, x, y);
-                add(path, regionOf.get(path) ?? element);
+                // Not the region elsewhere: a related item's card while the pointer is on its link in the navigation.
+                const region = regionOf.get(path);
+                add(path, region?.contains(element) ? region : element);
             }
 
             for (const path of regions.get(element) ?? []) {
@@ -756,6 +772,15 @@ function separator(): HTMLElement {
     element.setAttribute('aria-hidden', 'true');
     element.textContent = '›';
     return element;
+}
+
+/** In the site's navigation, banner or footer, where a related item can show up again. A card's own header and footer don't count. */
+function inChrome(element: Element): boolean {
+    const landmark = element.closest('nav, header, footer');
+
+    return (
+        landmark?.tagName === 'NAV' || (!!landmark && !landmark.parentElement?.closest('article, aside, main, section'))
+    );
 }
 
 function commonAncestor(elements: Element[]): Element {
