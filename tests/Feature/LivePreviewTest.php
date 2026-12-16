@@ -29,8 +29,8 @@ it('marks prose with field paths that name rows by their id', function () {
     expect($paths)->toMatchArray([
         'Welcome' => 'title',
         'Hello there' => 'page_builder.hero-1.heading',
-        'Why' => 'page_builder.faq-1.items.q-1.question',
-        'A short intro' => 'intro',
+        'Why?' => 'page_builder.faq-1.items.q-1.question',
+        'A short intro.' => 'intro',
         'Find us here' => 'seo.description',
         'paragraph' => 'body',
         'Heads up' => 'body.callout-1.title',
@@ -100,7 +100,7 @@ it('marks taxonomy terms', function () {
     $html = $this->get($url)->assertOk()->getContent();
 
     expect(overlayConfig($html)['map']['ref'])->toBe('term::tags::news::default')
-        ->and(hiddenPaths($html))->toMatchArray(['Latest news' => 'title', 'What happened' => 'description']);
+        ->and(hiddenPaths($html))->toMatchArray(['Latest news' => 'title', 'What happened.' => 'description']);
 });
 
 it('passes the CSP nonce to the overlay script', function () {
@@ -215,7 +215,7 @@ it('marks Markdown that ends in prose', function () {
     expect(hiddenPaths($html))->toContain('teaser');
 });
 
-it('places the payload before trailing whitespace and punctuation, which modifiers on the string end use', function (string $intro, string $marked) {
+it('places the payload before trailing whitespace, where truncate cuts it before the punctuation', function (string $intro, string $marked) {
     $entry = page(['intro' => $intro]);
 
     PreviewEncoder::encode($entry, []);
@@ -223,12 +223,18 @@ it('places the payload before trailing whitespace and punctuation, which modifie
     expect($entry->get('intro'))->toBe($marked.Stega::encode(['path' => 'intro']).substr($intro, strlen($marked)));
 })->with([
     'trailing newline' => ["Ends with a newline\n", 'Ends with a newline'],
-    'trailing period' => ['Ends with a period.', 'Ends with a period'],
-    'trailing punctuation and spaces' => ['Really?! ', 'Really'],
-    'closing quote' => ['She said "hello."', 'She said "hello'],
-    'CJK full stop' => ['これはテストです。', 'これはテストです'],
-    'combining mark before punctuation' => ["Cafe\u{0301}!", "Cafe\u{0301}"],
+    'trailing period' => ['Ends with a period.', 'Ends with a period.'],
+    'trailing punctuation and spaces' => ['Really?! ', 'Really?!'],
+    'CJK full stop' => ['これはテストです。', 'これはテストです。'],
 ]);
+
+it('keeps the punctuation of text that truncate shortens to its own length', function () {
+    $entry = page(['intro' => 'Ends with a period.']);
+
+    PreviewEncoder::encode($entry, []);
+
+    expect(Stega::strip((string) Statamic\Facades\Antlers::parse('{{ intro | truncate:19 }}', ['intro' => $entry->get('intro')])))->toBe('Ends with a period.');
+});
 
 it('places the payload in Markdown only where the output stays the same without it', function (string $markdown, ?string $marked) {
     Markdown::addExtension(fn () => new ContainerExtension);
@@ -317,10 +323,10 @@ it('places the Bard payload in the last text that is not code', function (array 
 
     expect($entry->get('body')[0]['content'])->toBe($content);
 })->with([
-    'trailing punctuation and space' => [[['type' => 'text', 'text' => 'Ends here. ']], 0, 'Ends here'],
+    'trailing punctuation and space' => [[['type' => 'text', 'text' => 'Ends here. ']], 0, 'Ends here.'],
     'inline code at the end' => [[['type' => 'text', 'text' => 'Run '], ['type' => 'text', 'text' => 'php artisan', 'marks' => [['type' => 'code']]]], 0, 'Run'],
-    'hard break at the end' => [[['type' => 'text', 'text' => 'Line one.'], ['type' => 'hardBreak']], 0, 'Line one'],
-    'text after a hard break' => [[['type' => 'text', 'text' => 'Line one'], ['type' => 'hardBreak'], ['type' => 'text', 'text' => 'Line two!']], 2, 'Line two'],
+    'hard break at the end' => [[['type' => 'text', 'text' => 'Line one.'], ['type' => 'hardBreak']], 0, 'Line one.'],
+    'text after a hard break' => [[['type' => 'text', 'text' => 'Line one'], ['type' => 'hardBreak'], ['type' => 'text', 'text' => 'Line two!']], 2, 'Line two!'],
 ]);
 
 it('leaves Bard code alone', function () {

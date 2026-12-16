@@ -60,8 +60,14 @@ use function trim;
 final class PreviewEncoder
 {
     /**
-     * Where a payload goes: before trailing whitespace and sentence punctuation, so modifiers that
-     * work on the end of a string (`widont`, `remove_right`) and Markdown line ends still see them.
+     * Text and Bard: the payload goes before trailing whitespace only. `truncate` and `safe_truncate`
+     * count it, and at the very end it is what gets cut, not the closing punctuation.
+     */
+    private const SPACE = '/\s*\z/u';
+
+    /**
+     * Markdown: the payload goes before trailing whitespace and sentence punctuation too, so it stays
+     * inside closing emphasis, table rows and container lines; a rendering check guards the rest.
      * No `)` or `]`: in Markdown that ends with a link the payload would land in the link's URL.
      */
     private const TAIL = '/[\s.,;:!?…。、！？；：，．؟؛،۔।॥"\'”’»›」』）】〕〉》]*\z/u';
@@ -109,17 +115,17 @@ final class PreviewEncoder
         return ['ref' => $encoder->reference, 'fields' => $encoder->fields, 'sets' => $encoder->sets];
     }
 
-    /** Where the trailing whitespace and punctuation start. */
-    private static function tailStart(string $value): int
+    /** Where the trailing part that the pattern matches starts. */
+    private static function tailStart(string $value, string $tail = self::TAIL): int
     {
-        preg_match(self::TAIL, $value, $match, PREG_OFFSET_CAPTURE);
+        preg_match($tail, $value, $match, PREG_OFFSET_CAPTURE);
 
         return $match[0][1] ?? strlen($value);
     }
 
-    private static function insert(string $value, string $hidden): string
+    private static function insert(string $value, string $hidden, string $tail = self::TAIL): string
     {
-        $at = self::tailStart($value);
+        $at = self::tailStart($value, $tail);
 
         return substr($value, 0, $at).$hidden.substr($value, $at);
     }
@@ -293,7 +299,7 @@ final class PreviewEncoder
         }
 
         if ($last !== null) {
-            $nodes[$last]['text'] = self::insert($nodes[$last]['text'], $hidden);
+            $nodes[$last]['text'] = self::insert($nodes[$last]['text'], $hidden, self::SPACE);
         }
 
         return $nodes;
@@ -305,7 +311,7 @@ final class PreviewEncoder
             return $value;
         }
 
-        return self::insert($value, $this->hidden($path));
+        return self::insert($value, $this->hidden($path), self::SPACE);
     }
 
     /**
