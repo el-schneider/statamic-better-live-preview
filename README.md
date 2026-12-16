@@ -17,7 +17,7 @@ That's it. Open any entry or term and start Live Preview.
 - **Click to field**: hover any text, image or block to see its blueprint path (`Page builder › Hero › Heading`), and click to switch tabs, expand the set, scroll to the field and focus it.
 - **Sets, images and relations**: matches text fields, images (including Glide URLs), links to entries and terms, and the surrounding set. Hold Alt (⌥) to select the set instead of the field.
 - **Tables and lists**: table cells and list items map to their field.
-- **Related cards**: a click anywhere on the linked cards of an entries or terms field, image and excerpt included, selects that field.
+- **Related cards**: a click anywhere on a grid of linked cards from an entries or terms field, image and excerpt included, selects that field.
 - **Show in preview**: hover a field in the form to outline it in the preview, or use **Show in preview** on any field or set to scroll the preview to it. Works in the pop-out window too.
 - **Follow focus**: optional toolbar toggle that scrolls the preview to whichever field you are editing.
 - **Inspect switch**: turn click-to-edit on or off from the Live Preview toolbar, remembered per browser.
@@ -123,7 +123,7 @@ const layout = stegaClean(entry.layout); // also cleans arrays and plain objects
 ## Limits
 
 - Table cells and list items that templates compare as data (`yes`/`no`, `✓`) carry a marker like other text; add their fields to `ignore_handles`.
-- Related entries without a URL (team members, testimonials) map only through the set around them.
+- Related entries without a URL (team members, testimonials) map only through the set around them. A single linked card maps through its link only, and a grid only when nothing else marked sits between its cards.
 
 ## Requirements
 
