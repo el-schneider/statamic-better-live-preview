@@ -184,16 +184,15 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
 
     /**
      * A region is the lowest common ancestor of a set's (or a multi-block field's) marked
-     * elements, or of a relation field's links. Set and relation regions widen as long as they
-     * hold nothing marked from elsewhere, so images and buttons around a block's text belong to
-     * the block. Paths whose elements interleave with other fields get no region.
+     * elements. Set regions widen as long as they hold nothing marked from elsewhere, so images
+     * and buttons around a block's text belong to the block. Paths whose elements interleave
+     * with other fields get no region.
      */
     function computeRegions(): void {
         regions = new Map();
         regionOf = new Map();
 
         const marked = [...marks];
-        const linked = [...links];
         const within = (path: string, candidate: string) => candidate === path || candidate.startsWith(path + '.');
         const holdsOnly = (path: string, region: Element, elements = marked) =>
             elements.every(
@@ -202,36 +201,70 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         const counts = new Map<string, number>();
         for (const paths of marks.values()) for (const path of paths) counts.set(path, (counts.get(path) ?? 0) + 1);
 
-        const relations = Object.keys(map.fields).filter((path) => RELATIONS.has(map.fields[path].type));
-        const paths = [
-            ...Object.keys(map.sets),
-            ...[...counts].filter(([, count]) => count > 1).map(([path]) => path),
-            ...relations,
-        ];
+        const paths = [...Object.keys(map.sets), ...[...counts].filter(([, count]) => count > 1).map(([path]) => path)];
 
         for (const path of paths) {
-            const relation = relations.includes(path);
-            // A relation field's region: the block around its counting links outside the chrome, widened like a set's while it holds no other field's marks or links.
-            const elements = relation ? [...marked, ...linked] : marked;
-            const placing = relation
-                ? linked.filter(([element]) => !inChrome(element) && pathsOf(element).includes(path))
-                : marked;
             // Elements that also point elsewhere (a link to a page several fields link to) don't place the region.
-            const own = placing.filter(([, candidates]) => candidates.every((candidate) => within(path, candidate)));
+            const own = marked.filter(([, candidates]) => candidates.every((candidate) => within(path, candidate)));
             if (!own.length) continue;
 
             let region = commonAncestor(own.map(([element]) => element));
-            if (LANDMARKS.has(region.tagName) || !holdsOnly(path, region, elements)) continue;
+            if (LANDMARKS.has(region.tagName) || !holdsOnly(path, region)) continue;
 
-            if (relation || Object.hasOwn(map.sets, path)) {
+            if (Object.hasOwn(map.sets, path)) {
                 while (
                     region.parentElement &&
                     !LANDMARKS.has(region.parentElement.tagName) &&
-                    holdsOnly(path, region.parentElement, elements)
+                    holdsOnly(path, region.parentElement)
                 ) {
                     region = region.parentElement;
                 }
             }
+
+            regionOf.set(path, region);
+            regions.set(region, [...(regions.get(region) ?? []), path]);
+        }
+
+        // A relation field's region is the common ancestor of at least two of its own links, never wider:
+        // a grid of linked cards. Links in the site's chrome, in another field's text or in another set don't count.
+        const relations = new Set(
+            Object.keys(map.fields).filter(
+                (path) => RELATIONS.has(map.fields[path].type) && !!map.fields[path].urls?.length,
+            ),
+        );
+        if (!relations.size || !links.size) return;
+
+        /** Inside another field's text (an inline link in the body) or inside a set the relation is not part of. */
+        const fencedOff = (link: Element, relation: string) => {
+            for (let element = link.parentElement; element; element = element.parentElement) {
+                if (marks.get(element)?.some((path) => !within(relation, path))) return true;
+                if (regions.get(element)?.some((path) => Object.hasOwn(map.sets, path) && !within(path, relation))) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        const activeLinks: [Element, string[]][] = [];
+        const ownLinks = new Map<string, Element[]>();
+        for (const element of links.keys()) {
+            const paths = pathsOf(element);
+            if (!paths.length) continue;
+            activeLinks.push([element, paths]);
+
+            const relation = paths.find((path) => relations.has(path));
+            if (!relation || !paths.every((path) => within(relation, path))) continue;
+            if (inChrome(element) || fencedOff(element, relation)) continue;
+            ownLinks.set(relation, [...(ownLinks.get(relation) ?? []), element]);
+        }
+
+        const elements = [...marked, ...activeLinks];
+        for (const [path, own] of ownLinks) {
+            if (own.length < 2) continue;
+
+            const region = commonAncestor(own);
+            if (LANDMARKS.has(region.tagName) || !holdsOnly(path, region, elements)) continue;
 
             regionOf.set(path, region);
             regions.set(region, [...(regions.get(region) ?? []), path]);
@@ -776,11 +809,17 @@ function separator(): HTMLElement {
 
 /** In the site's navigation, banner or footer, where a related item can show up again. A card's own header and footer don't count. */
 function inChrome(element: Element): boolean {
-    const landmark = element.closest('nav, header, footer');
+    if (element.closest('nav')) return true;
 
-    return (
-        landmark?.tagName === 'NAV' || (!!landmark && !landmark.parentElement?.closest('article, aside, main, section'))
-    );
+    for (
+        let landmark = element.closest('header, footer');
+        landmark;
+        landmark = landmark.parentElement?.closest('header, footer') ?? null
+    ) {
+        if (!landmark.parentElement?.closest('article, aside, main, section')) return true;
+    }
+
+    return false;
 }
 
 function commonAncestor(elements: Element[]): Element {

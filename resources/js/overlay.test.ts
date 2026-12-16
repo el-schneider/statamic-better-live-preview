@@ -230,11 +230,16 @@ describe('related blocks', () => {
         map: { ...config.map, fields: { ...config.map.fields, ...fields }, sets },
     });
     const related = { label: 'Related', type: 'entries', urls: [`${site}/a`, `${site}/b`, `${site}/c`] };
+    const topics = { label: 'Topics', type: 'terms', urls: [`${site}/topics/x`, `${site}/topics/y`] };
+    const topic = (slug: string) =>
+        `<li><a href="${site}/topics/${slug}">${slug}</a><span class="count-${slug}">3</span></li>`;
+    /** The message the click posted, if it posted one. */
     const selected = (selector: string, init: MouseEventInit = {}) => {
+        const before = posted.length;
         document
             .querySelector(selector)!
             .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }));
-        return posted.at(-1);
+        return posted.length > before ? posted.at(-1) : undefined;
     };
     const outlined = async (selector: string) => {
         document.querySelector(selector)!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
@@ -246,22 +251,39 @@ describe('related blocks', () => {
         fromCp({ type: 'init', inspect: true });
     };
 
-    it('selects the field from anywhere on a grid of linked cards', async () => {
-        document.body.innerHTML = `<main><h1>Title${hidden('title')}</h1><section class="related"><h2>More</h2><ul>${card('a')}${card('b')}${card('c')}</ul></section></main>`;
+    it('selects the field from anywhere on a grid of linked cards, and only there', async () => {
+        document.body.innerHTML = `<main><h1>Title${hidden('title')}</h1><section><h2>More</h2><ul>${card('a')}${card('b')}${card('c')}</ul></section></main>`;
         begin(withFields({ related }));
 
         expect(selected('.excerpt-b')).toMatchObject({ type: 'select', path: 'related' });
         expect(selected('img[src$="c.jpg"]')).toMatchObject({ type: 'select', path: 'related' });
-        expect(selected('h2')).toMatchObject({ type: 'select', path: 'related' });
-        expect(await outlined('.excerpt-a')).toBe(document.querySelector('section.related'));
+        expect(selected('h2')).toBeUndefined();
+        expect(await outlined('.excerpt-a')).toBe(document.querySelector('ul'));
     });
 
-    it('finds the block around a single linked card', async () => {
-        document.body.innerHTML = `<main><h1>Title${hidden('title')}</h1><section class="related"><h2>More</h2><ul>${card('a')}</ul></section></main>`;
-        begin(withFields({ related: { ...related, urls: [`${site}/a`] } }));
+    it('does the same for terms', async () => {
+        document.body.innerHTML = `<main><h1>Title${hidden('title')}</h1><ul>${topic('x')}${topic('y')}</ul></main>`;
+        begin(withFields({ topics }));
 
-        expect(selected('.excerpt-a')).toMatchObject({ type: 'select', path: 'related' });
-        expect(await outlined('img')).toBe(document.querySelector('section.related'));
+        expect(selected('.count-x')).toMatchObject({ type: 'select', path: 'topics' });
+        expect(await outlined('.count-y')).toBe(document.querySelector('ul'));
+    });
+
+    it('gives a link field no region', () => {
+        document.body.innerHTML = `<main><h1>Title${hidden('title')}</h1><p><a class="one" href="${site}/a">Go</a><span class="between">or</span><a class="two" href="${site}/a">Go</a></p></main>`;
+        begin(withFields({ cta: { label: 'CTA', type: 'link', urls: [`${site}/a`] } }));
+
+        expect(selected('.one')).toMatchObject({ type: 'select', path: 'cta' });
+        expect(selected('.between')).toBeUndefined();
+    });
+
+    it('maps a single card through its link only', async () => {
+        document.body.innerHTML = `<main><h1>Title${hidden('title')}</h1><section><ul>${card('a')}</ul></section></main>`;
+        begin(withFields({ related }));
+
+        expect(selected('img')).toMatchObject({ type: 'select', path: 'related' });
+        expect(selected('.excerpt-a')).toBeUndefined();
+        expect(await outlined('img')).toBe(document.querySelector('a'));
     });
 
     it('stops at the marked fields next to the block', async () => {
@@ -270,9 +292,18 @@ describe('related blocks', () => {
 
         expect(selected('.excerpt-a')).toMatchObject({ type: 'select', path: 'related' });
         expect(selected('.intro')).toMatchObject({ type: 'select', path: 'intro' });
-        posted = [];
         expect(selected('.date')).toBeUndefined();
         expect(await outlined('.excerpt-b')).toBe(document.querySelector('ul'));
+    });
+
+    it('keeps two relation fields side by side apart', async () => {
+        document.body.innerHTML = `<main><h1>Title${hidden('title')}</h1><section><ul class="cards">${card('a')}${card('b')}</ul><ul class="topics">${topic('x')}${topic('y')}</ul></section></main>`;
+        begin(withFields({ related, topics }));
+
+        expect(selected('.excerpt-a')).toMatchObject({ type: 'select', path: 'related' });
+        expect(selected('.count-y')).toMatchObject({ type: 'select', path: 'topics' });
+        expect(selected('section')).toBeUndefined();
+        expect(await outlined('.excerpt-b')).toBe(document.querySelector('ul.cards'));
     });
 
     it('selects the set outside the field’s block and the field inside, the set with Alt', () => {
@@ -293,17 +324,56 @@ describe('related blocks', () => {
         expect(selected('.excerpt-a', { altKey: true })).toMatchObject({ type: 'select', path: 'blocks.s1' });
     });
 
-    it('outlines a duplicate in the navigation itself, never the block in the content', async () => {
-        // The cards' own headers are no site chrome.
-        const article = (slug: string) =>
-            `<article><header><a href="${site}/${slug}">${slug}</a></header><p class="excerpt-${slug}">Excerpt</p></article>`;
-        document.body.innerHTML = `<header><nav><a class="nav-a" href="${site}/a">A</a><a class="about" href="${site}/about">About</a></nav></header><main><h1>Title${hidden('title')}</h1><section class="related">${article('a')}${article('b')}</section></main><footer><a class="footer-b" href="${site}/b">B</a></footer>`;
+    it('places the block despite URLs that another set’s link fields share', async () => {
+        document.body.innerHTML = `<main><section class="hero"><h1>Hero${hidden('blocks.hero.heading')}</h1><a class="cta" href="${site}/a">Read</a></section><ul class="cards">${card('a')}${card('b')}<li><a class="all" href="${site}/blog">View all</a></li></ul></main>`;
+        begin(
+            withFields(
+                {
+                    blocks: { label: 'Blocks', type: 'replicator' },
+                    'blocks.hero.heading': { label: 'Heading', type: 'text', set: 'blocks.hero' },
+                    'blocks.hero.cta': { label: 'CTA', type: 'link', set: 'blocks.hero', urls: [`${site}/a`] },
+                    'blocks.hero.more': { label: 'More', type: 'link', set: 'blocks.hero', urls: [`${site}/blog`] },
+                    related,
+                },
+                { 'blocks.hero': { label: 'Hero', type: 'hero', parent: 'blocks' } },
+            ),
+        );
+
+        expect(selected('.excerpt-a')).toMatchObject({ type: 'select', path: 'related' });
+        expect(selected('.cta')).toMatchObject({ type: 'select', path: 'blocks.hero.cta' });
+        expect(await outlined('.excerpt-b')).toBe(document.querySelector('ul.cards'));
+    });
+
+    it('keeps the block when the body links to a related entry inline', async () => {
+        document.body.innerHTML = `<main><div class="body"><p>See <a href="${site}/a">A</a> first.${hidden('intro')}</p></div><ul>${card('a')}${card('b')}</ul></main>`;
+        begin(withFields({ related }));
+
+        expect(selected('.excerpt-a')).toMatchObject({ type: 'select', path: 'related' });
+        expect(await outlined('.excerpt-b')).toBe(document.querySelector('ul'));
+        expect(await outlined('.body a')).toBe(document.querySelector('.body a'));
+    });
+
+    it('outlines duplicates in the navigation and footer themselves, never the block in the content', async () => {
+        // The cards' own headers are no site chrome; a mega menu's and a site footer's are.
+        const article = (slug: string, link = '') =>
+            `<article><header><a class="${link}" href="${site}/${slug}">${slug}</a></header><p class="excerpt-${slug}">Excerpt</p></article>`;
+        document.body.innerHTML = `<nav><a class="nav-a" href="${site}/a">A</a><a class="about" href="${site}/about">About</a><ul><li>${article('c', 'mega')}</li></ul></nav><main><h1>Title${hidden('title')}</h1><section class="related">${article('a')}${article('b')}</section></main><footer><section><header><a class="footer-c" href="${site}/c">C</a></header></section></footer>`;
         begin(withFields({ related }));
 
         expect(await outlined('.excerpt-a')).toBe(document.querySelector('section.related'));
         expect(await outlined('.nav-a')).toBe(document.querySelector('.nav-a'));
-        expect(await outlined('.footer-b')).toBe(document.querySelector('.footer-b'));
-        posted = [];
+        expect(await outlined('.mega')).toBe(document.querySelector('.mega'));
+        expect(await outlined('.footer-c')).toBe(document.querySelector('.footer-c'));
         expect(selected('.about')).toBeUndefined();
+    });
+
+    it('swallows no header, navigation or footer in a layout without main', async () => {
+        document.body.innerHTML = `<div id="app"><header><nav><a class="nav-a" href="${site}/a">A</a></nav></header><div class="content"><ul>${card('a')}${card('b')}</ul></div><footer><p class="legal">©</p></footer></div>`;
+        begin(withFields({ related }));
+
+        expect(await outlined('.excerpt-a')).toBe(document.querySelector('ul'));
+        expect(await outlined('.nav-a')).toBe(document.querySelector('.nav-a'));
+        expect(selected('.legal')).toBeUndefined();
+        expect(selected('header')).toBeUndefined();
     });
 });
