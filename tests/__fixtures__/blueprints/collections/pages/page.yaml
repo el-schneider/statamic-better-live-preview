@@ -14,6 +14,8 @@ tabs:
           - { handle: related, field: { type: entries, collections: [pages] } }
           - { handle: image, field: { type: assets, container: assets, max_files: 1 } }
           - { handle: cta, field: { type: link } }
+          - { handle: features, field: { type: list } }
+          - { handle: pricing, field: { type: table } }
           -
             handle: seo
             field:
