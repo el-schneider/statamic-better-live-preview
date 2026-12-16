@@ -35,13 +35,15 @@ use function is_object;
 use function is_string;
 use function method_exists;
 use function preg_match;
+use function preg_match_all;
 use function report;
 use function rtrim;
+use function str_contains;
 use function str_ends_with;
 use function strlen;
-use function strstr;
+use function strpos;
+use function strrpos;
 use function substr;
-use function substr_count;
 use function trim;
 
 /**
@@ -61,13 +63,12 @@ final class PreviewEncoder
      * Where a payload goes: before trailing whitespace and sentence punctuation, so modifiers that
      * work on the end of a string (`widont`, `remove_right`) and Markdown line ends still see them.
      */
-    private const TAIL = '/[\s.,;:!?…]*\z/u';
+    private const TAIL = '/[\s.,;:!?…。、！？；：，．؟؛،۔।॥"\'”’»›)\]」』）】〕〉》]*\z/u';
 
-    /**
-     * Markdown also tries the spot after the last letter or digit (in `**Why?**` a payload after
-     * the `**` stops it from closing), but never inside an HTML tag.
-     */
-    private const MARKDOWN_TAILS = [self::TAIL, '/[^\p{L}\p{N}<>]*\z/u'];
+    /** An opening code or pre tag; `<code-block>` is another element. */
+    private const CODE_OPEN = '~<(?:code|pre)(?=[\s/>])~i';
+
+    private const CODE_CLOSE = '~</(?:code|pre)\s*>~i';
 
     /** @var array<string, FieldInfo> */
     private array $fields = [];
@@ -107,13 +108,40 @@ final class PreviewEncoder
         return ['ref' => $encoder->reference, 'fields' => $encoder->fields, 'sets' => $encoder->sets];
     }
 
-    /** Inserts the payload where the tail pattern, anchored at the end, matches. */
-    private static function insert(string $value, string $hidden, string $tail): string
+    /** Where the trailing whitespace and punctuation start. */
+    private static function tailStart(string $value): int
     {
-        preg_match($tail, $value, $match, PREG_OFFSET_CAPTURE);
-        $at = $match[0][1] ?? strlen($value);
+        preg_match(self::TAIL, $value, $match, PREG_OFFSET_CAPTURE);
+
+        return $match[0][1] ?? strlen($value);
+    }
+
+    private static function insert(string $value, string $hidden): string
+    {
+        $at = self::tailStart($value);
 
         return substr($value, 0, $at).$hidden.substr($value, $at);
+    }
+
+    /** Whether every copy of the payload sits in text: not inside a tag, not in code. */
+    private static function inTextOnly(string $html, string $hidden): bool
+    {
+        for ($at = strpos($html, $hidden); $at !== false; $at = strpos($html, $hidden, $at + 1)) {
+            $before = substr($html, 0, $at);
+
+            $open = strrpos($before, '<');
+            $close = strrpos($before, '>');
+
+            if ($open !== false && ($close === false || $open > $close)) {
+                return false;
+            }
+
+            if (preg_match_all(self::CODE_OPEN, $before) > preg_match_all(self::CODE_CLOSE, $before)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function value(Field $field, mixed $value, string $path, ?string $set): mixed
@@ -250,7 +278,7 @@ final class PreviewEncoder
         }
 
         if ($last !== null) {
-            $nodes[$last]['text'] = self::insert($nodes[$last]['text'], $hidden, self::TAIL);
+            $nodes[$last]['text'] = self::insert($nodes[$last]['text'], $hidden);
         }
 
         return $nodes;
@@ -262,35 +290,42 @@ final class PreviewEncoder
             return $value;
         }
 
-        return self::insert($value, $this->hidden($path), self::TAIL);
+        return self::insert($value, $this->hidden($path));
     }
 
     /**
-     * Markdown extensions (containers, tables, highlighters) differ per site, so instead of listing
-     * the endings a payload breaks, the value gets one only where it renders the same without it.
+     * Markdown extensions (containers, tables, attributes, highlighters) differ per site, so instead
+     * of listing the endings a payload breaks, the value keeps its payload only if it renders the
+     * same without it and the payload lands in text.
      */
     private function markdown(Markdown $fieldtype, Field $field, mixed $value, string $path): mixed
     {
-        // A payload after raw HTML would sit between tags, not in text; the stripped output can't tell.
-        if (! is_string($value) || $this->isIgnored($field) || ! Stega::isProse($value) || str_ends_with(rtrim($value), '>')) {
+        if (! is_string($value) || $this->isIgnored($field) || ! Stega::isProse($value)) {
+            return $value;
+        }
+
+        // Right after raw HTML the payload would sit between tags, which the stripped output can't tell.
+        if (str_ends_with(rtrim(substr($value, 0, self::tailStart($value))), '>')) {
             return $value;
         }
 
         $hidden = $this->hidden($path);
-        $html = $fieldtype->augment($value);
+        $encoded = self::insert($value, $hidden);
 
-        foreach (self::MARKDOWN_TAILS as $tail) {
-            $encoded = self::insert($value, $hidden, $tail);
+        try {
+            $html = $fieldtype->augment($value);
             $encodedHtml = $fieldtype->augment($encoded);
-            $before = strstr($encodedHtml, $hidden, true);
+        } catch (Throwable $e) {
+            // The template reports it if it renders the field.
+            report($e);
 
-            // Not in code either, where highlighters in the page would see it.
-            if ($before !== false && substr_count($before, '<code') === substr_count($before, '</code>') && Stega::strip($encodedHtml) === $html) {
-                return $encoded;
-            }
+            return $value;
         }
 
-        return $value;
+        $keeps = is_string($html) && is_string($encodedHtml) && str_contains($encodedHtml, $hidden)
+            && self::inTextOnly($encodedHtml, $hidden) && Stega::strip($encodedHtml) === $html;
+
+        return $keeps ? $encoded : $value;
     }
 
     /**

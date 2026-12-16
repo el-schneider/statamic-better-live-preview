@@ -5,8 +5,10 @@ declare(strict_types=1);
 use ElSchneider\BetterLivePreview\PreviewEncoder;
 use ElSchneider\BetterLivePreview\ServiceProvider;
 use ElSchneider\BetterLivePreview\Stega;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Vite;
+use Statamic\Contracts\View\Antlers\Parser as AntlersParser;
 use Statamic\Facades\AssetContainer;
 use Statamic\Facades\Entry;
 use Statamic\Facades\Markdown;
@@ -223,6 +225,9 @@ it('places the payload before trailing whitespace and punctuation, which modifie
     'trailing newline' => ["Ends with a newline\n", 'Ends with a newline'],
     'trailing period' => ['Ends with a period.', 'Ends with a period'],
     'trailing punctuation and spaces' => ['Really?! ', 'Really'],
+    'closing quote' => ['She said "hello."', 'She said "hello'],
+    'CJK full stop' => ['これはテストです。', 'これはテストです'],
+    'combining mark before punctuation' => ["Cafe\u{0301}!", "Cafe\u{0301}"],
 ]);
 
 it('places the payload in Markdown only where the output stays the same without it', function (string $markdown, ?string $marked) {
@@ -238,16 +243,68 @@ it('places the payload in Markdown only where the output stays the same without 
 })->with([
     'trailing newline' => ["Some text.\n", 'Some text'],
     'trailing period' => ['Some *markdown*.', ''],
-    'emphasis end' => ['Ask **what shape should it take?**', 'what shape should it take'],
-    'table end' => ["| a | b |\n| - | - |\n| 1 | two |\n", 'two'],
+    'combining mark before punctuation' => ["Cafe\u{0301}!", "Cafe\u{0301}"],
+    'CJK full stop' => ['これはテストです。', 'これはテストです'],
     'container end' => ["::: tip\nBe careful.\n:::\n", 'Be careful'],
+    'custom element named like code' => ["<code-block>hi</code-block>\n\nParagraph.", 'Paragraph'],
+    'emphasis end' => ['Ask **what shape should it take?**', null],
+    'table end' => ["| a | b |\n| - | - |\n| 1 | two |\n", null],
     'HTML block end' => ["Text.\n\n<figure>\n<img src=\"/a.jpg\" alt=\"\">\n</figure>\n", null],
+    'HTML block and a rule' => ["<div>hi</div>\n\n---", null],
     'code end' => ["Some code:\n\n```\necho 1;\n```", null],
     'unclosed code' => ["Some code:\n\n```\necho 1;\n", null],
-    'thematic break' => ["Some text.\n\n---", 'Some text'],
-    'setext heading' => ["A heading\n=========", 'A heading'],
+    'thematic break' => ["Some text.\n\n---", null],
+    'setext heading' => ["A heading\n=========", null],
     'link reference' => ["See [the docs][docs].\n\n[docs]: https://example.com", null],
+    'link reference with a title' => ["See [x][1].\n\n[1]: /x \"Title\"", null],
+    'link URL end' => ['[Docs](https://x.com/a)', null],
+    'class attribute' => ["Hello\n{.lead}", null],
+    'id attribute' => ["## Heading\n{#my-id}", null],
+    'link target attribute' => ['[Docs](https://example.com){target=_blank}', ''],
 ]);
+
+it('keeps the Markdown payload out of Antlers tags', function (array $config, string $markdown, bool $marked) {
+    $entry = page(['teaser' => $markdown]);
+    $entry->blueprint()->ensureFieldHasConfig('teaser', $config);
+    $render = fn () => (string) $entry->augmentedValue('teaser')->antlersValue(app(AntlersParser::class), ['name' => 'Ada', 'show' => true]);
+    $off = $render();
+
+    PreviewEncoder::encode($entry, []);
+
+    expect(Stega::strip($render()))->toBe($off)
+        ->and($entry->get('teaser'))->not->toMatch('/\{\{(?:(?!\}\}).)*\x{200B}/su')
+        ->and($entry->get('teaser') !== $markdown)->toBe($marked);
+})->with([
+    'antlers' => [['antlers' => true]],
+    'antlers and smartypants' => [['antlers' => true, 'smartypants' => true]],
+])->with([
+    'variable before a period' => ['Hello {{ name }}.', true],
+    'condition at the end' => ['{{ if show }}Hello{{ /if }}', true],
+    'variable in emphasis' => ['Ask **{{ name }}?**', false],
+    'variable and a rule' => ["{{ name }}\n\n---", false],
+]);
+
+it('checks the Markdown payload with smart punctuation', function () {
+    $entry = page(['teaser' => 'She said "hello."']);
+    $entry->blueprint()->ensureFieldHasConfig('teaser', ['smartypants' => true]);
+    $off = (string) $entry->augmentedValue('teaser');
+
+    PreviewEncoder::encode($entry, []);
+    $on = (string) $entry->augmentedValue('teaser');
+
+    expect(Stega::strip($on))->toBe($off)->and(hiddenPaths($on))->toBe(['She said “hello' => 'teaser']);
+});
+
+it('leaves Markdown unmarked when its parser fails', function () {
+    Exceptions::fake();
+    $entry = page(['teaser' => 'Some text.']);
+    $entry->blueprint()->ensureFieldHasConfig('teaser', ['parser' => 'missing']);
+
+    PreviewEncoder::encode($entry, []);
+
+    expect($entry->get('teaser'))->toBe('Some text.');
+    Exceptions::assertReported(InvalidArgumentException::class);
+});
 
 it('leaves Bard code blocks alone', function () {
     $body = [['type' => 'codeBlock', 'content' => [['type' => 'text', 'text' => 'echo 1;']]]];
