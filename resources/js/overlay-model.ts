@@ -1,4 +1,4 @@
-import type { FieldMap, OverlayConfig, ParentMessage } from './types';
+import type { FieldInfo, FieldMap, OverlayConfig, ParentMessage } from './types';
 
 /** InjectOverlay's colour pattern: the outline values end up in a stylesheet. */
 const COLOR =
@@ -41,7 +41,8 @@ function isFieldInfo(value: unknown): boolean {
         typeof value.type === 'string' &&
         (value.set === undefined || typeof value.set === 'string') &&
         strings(value.urls) &&
-        strings(value.assets)
+        strings(value.assets) &&
+        strings(value.videos)
     );
 }
 
@@ -85,25 +86,32 @@ export function breadcrumb(map: FieldMap, path: string): string[] {
     return parts;
 }
 
+/** Assets and videos: their URLs are strong evidence, unlike links to pages the navigation may link to as well. */
+export function isMediaField(field: FieldInfo | undefined): boolean {
+    return field?.type === 'assets' || field?.type === 'video';
+}
+
 /** The set's own fields (not those of nested sets) that render as media or as links. */
 export function setFieldsOfKind(map: FieldMap, set: string, kind: 'media' | 'link'): string[] {
     return Object.entries(map.fields)
         .filter(
             ([, field]) =>
                 field.set === set &&
-                (kind === 'media' ? field.type === 'assets' : !!field.urls?.length && field.type !== 'assets'),
+                (kind === 'media' ? isMediaField(field) : !!field.urls?.length && !isMediaField(field)),
         )
         .map(([path]) => path);
 }
 
 /**
- * Finds the fields whose assets or linked items a URL points to. Matches direct URLs by
- * path, Glide cache URLs by the asset path inside them and Glide asset routes by their
- * base64url-encoded `container/path` segment.
+ * Finds the fields whose assets, videos or linked items a URL points to. Matches direct URLs
+ * by path, Glide cache URLs by the asset path inside them, Glide asset routes by their
+ * base64url-encoded `container/path` segment, and players, thumbnails (`i.ytimg.com/vi/<id>/…`)
+ * and watch links (`?v=<id>`) by the video id.
  */
 export function createUrlMatcher(map: FieldMap, base: string): (url: string) => string[] {
     const byPath = new Map<string, string[]>();
     const assets: { field: string; path: string; id: string }[] = [];
+    const videos: { field: string; id: string }[] = [];
 
     for (const [field, info] of Object.entries(map.fields)) {
         for (const url of info.urls ?? []) {
@@ -114,6 +122,7 @@ export function createUrlMatcher(map: FieldMap, base: string): (url: string) => 
             const [container, ...rest] = id.split('::');
             assets.push({ field, path: '/' + rest.join('::'), id: `${container}/${rest.join('::')}` });
         }
+        for (const id of info.videos ?? []) videos.push({ field, id });
     }
 
     return (url) => {
@@ -121,11 +130,19 @@ export function createUrlMatcher(map: FieldMap, base: string): (url: string) => 
         if (path === null) return [];
 
         const fields = new Set(byPath.get(path) ?? []);
-        const segments = path.split('/').map(fromBase64Url);
+        const parts = path.split('/');
+        const segments = parts.map(fromBase64Url);
 
         for (const asset of assets) {
             if (fields.has(asset.field)) continue;
             if (containsPath(path, asset.path) || segments.includes(asset.id)) fields.add(asset.field);
+        }
+
+        if (videos.length) {
+            const watched = new URL(url, base).searchParams.get('v');
+            for (const video of videos) {
+                if (parts.includes(video.id) || watched === video.id) fields.add(video.field);
+            }
         }
 
         return [...fields];
@@ -182,6 +199,7 @@ export function isParentMessage(data: unknown): data is ParentMessage {
         (data.type === 'init' && typeof data.inspect === 'boolean') ||
         (data.type === 'config' && toConfig(data.config) !== null) ||
         (data.type === 'inspect' && typeof data.enabled === 'boolean') ||
+        data.type === 'focus' ||
         (data.type === 'highlight' &&
             (data.path === null || typeof data.path === 'string') &&
             typeof data.reveal === 'boolean')

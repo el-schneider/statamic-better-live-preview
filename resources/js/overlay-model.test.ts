@@ -55,6 +55,14 @@ describe('setFieldsOfKind', () => {
         expect(setFieldsOfKind(map, 'page_builder.a.cards.b', 'media')).toEqual(['page_builder.a.cards.b.image']);
         expect(setFieldsOfKind(map, 'page_builder.a.cards.b', 'link')).toEqual(['page_builder.a.cards.b.entry']);
     });
+
+    it('counts videos as media, not as links', () => {
+        const video = { label: 'Video', type: 'video', set: 'a', urls: ['/film.mp4'] };
+        const withVideo: FieldMap = { ref: 'entry::1', fields: { 'a.video': video }, sets: {} };
+
+        expect(setFieldsOfKind(withVideo, 'a', 'media')).toEqual(['a.video']);
+        expect(setFieldsOfKind(withVideo, 'a', 'link')).toEqual([]);
+    });
 });
 
 describe('createUrlMatcher', () => {
@@ -104,6 +112,31 @@ describe('createUrlMatcher', () => {
         expect(matchLink('#contact')).toEqual(['anchor']);
         expect(matchLink('mailto:hi@site.test')).toEqual(['mail']);
     });
+
+    it('matches players, thumbnails and watch links by the video id', () => {
+        const videos: FieldMap = {
+            ref: 'entry::1',
+            fields: {
+                video: {
+                    label: 'Video',
+                    type: 'video',
+                    urls: ['https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ'],
+                    videos: ['aqz-KE-bpKQ'],
+                },
+                film: { label: 'Film', type: 'video', urls: ['/media/film.mp4'] },
+            },
+            sets: {},
+        };
+        const matchVideo = createUrlMatcher(videos, 'https://site.test/page');
+
+        expect(matchVideo('https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?start=10')).toEqual(['video']);
+        expect(matchVideo('https://www.youtube.com/embed/aqz-KE-bpKQ?autoplay=1')).toEqual(['video']);
+        expect(matchVideo('https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg')).toEqual(['video']);
+        expect(matchVideo('https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=10')).toEqual(['video']);
+        expect(matchVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toEqual([]);
+        expect(matchVideo('https://i.ytimg.com/vi/aqz-KE-bpKQ2/hqdefault.jpg')).toEqual([]);
+        expect(matchVideo('https://site.test/media/film.mp4')).toEqual(['film']);
+    });
 });
 
 describe('parseConfig', () => {
@@ -126,6 +159,7 @@ describe('parseConfig', () => {
         expect(parseConfig(fields({ label: 'Title' }))).toBeNull();
         expect(parseConfig(fields({ label: 'Title', type: 'text', urls: '/about' }))).toBeNull();
         expect(parseConfig(fields({ label: 'Title', type: 'text', assets: [1] }))).toBeNull();
+        expect(parseConfig(fields({ label: 'Video', type: 'video', videos: 'abc' }))).toBeNull();
         expect(
             parseConfig(JSON.stringify({ map: { ...map, sets: { a: { label: 'A', type: 'a' } } }, outline })),
         ).toBeNull();
@@ -151,6 +185,7 @@ describe('isParentMessage', () => {
         expect(isParentMessage({ ...envelope, type: 'highlight', path: 'title', reveal: false })).toBe(true);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: null, reveal: true })).toBe(true);
         expect(isParentMessage({ ...envelope, type: 'config', config: { map, outline } })).toBe(true);
+        expect(isParentMessage({ ...envelope, type: 'focus' })).toBe(true);
     });
 
     it('rejects anything else', () => {
@@ -160,6 +195,7 @@ describe('isParentMessage', () => {
         expect(isParentMessage({ ...envelope, type: 'highlight', path: ['title'], reveal: false })).toBe(false);
         expect(isParentMessage({ ...envelope, type: 'highlight', path: 'title' })).toBe(false);
         expect(isParentMessage({ source: 'other', version: 1, type: 'init', inspect: true })).toBe(false);
+        expect(isParentMessage({ source: 'other', version: 1, type: 'focus' })).toBe(false);
         expect(isParentMessage({ ...envelope, type: 'config' })).toBe(false);
         expect(
             isParentMessage({ ...envelope, type: 'config', config: { map, outline: { ...outline, color: 'red}' } } }),

@@ -24,6 +24,8 @@ use Statamic\Fieldtypes\RowId;
 use Statamic\Fieldtypes\Table;
 use Statamic\Fieldtypes\Text;
 use Statamic\Fieldtypes\Textarea;
+use Statamic\Fieldtypes\Video;
+use Statamic\Modifiers\Modify;
 use Statamic\Support\Str;
 use Statamic\Taxonomies\LocalizedTerm;
 use Throwable;
@@ -56,7 +58,7 @@ use function trim;
  * Paths name rows by their row id (`page_builder.a1b2c3d4.title`) instead of their index,
  * so they survive reordering between preview refreshes. Rows without an id fall back to the index.
  *
- * @phpstan-type FieldInfo array{label: string, type: string, set?: string, urls?: list<string>, assets?: list<string>}
+ * @phpstan-type FieldInfo array{label: string, type: string, set?: string, urls?: list<string>, assets?: list<string>, videos?: list<string>}
  * @phpstan-type SetInfo array{label: string, type: string, parent: string, set?: string}
  * @phpstan-type FieldMap array{ref: string, fields: array<string, FieldInfo>, sets: array<string, SetInfo>}
  */
@@ -79,6 +81,9 @@ final class PreviewEncoder
     private const CODE_OPEN = '~<(?:code|pre)(?=[\s/>])~i';
 
     private const CODE_CLOSE = '~</(?:code|pre)\s*>~i';
+
+    /** The video id in a YouTube or Vimeo embed URL, as the `embed_url` modifier writes it. */
+    private const VIDEO_ID = '~^https?://(?:www\.youtube(?:-nocookie)?\.com/embed|player\.vimeo\.com/video)/([\w-]+)~';
 
     /** @var array<string, FieldInfo> */
     private array $fields = [];
@@ -191,6 +196,7 @@ final class PreviewEncoder
             $fieldtype instanceof Textarea => $this->text($field, $value, $path),
             $fieldtype instanceof Lists => is_array($value) ? array_map(fn (mixed $item): mixed => $this->text($field, $item, $path), $value) : $value,
             $fieldtype instanceof Table => is_array($value) ? $this->table($field, $value, $path) : $value,
+            $fieldtype instanceof Video => is_string($value) ? $this->video($value, $path) : $value,
             $fieldtype instanceof Markdown => $this->markdown($fieldtype, $field, $value, $path),
             $fieldtype instanceof Assets, $fieldtype instanceof Relationship, $fieldtype instanceof Link => $this->targets($field, $value, $path),
             default => $value,
@@ -367,6 +373,25 @@ final class PreviewEncoder
         }
 
         return $rows;
+    }
+
+    /**
+     * Records the embed URL and the video id, so the overlay can map players, thumbnails and
+     * watch links. The value stays: templates turn it into URLs.
+     */
+    private function video(string $value, string $path): string
+    {
+        $embedUrl = Modify::value($value)->modify('embed_url');
+
+        if (is_string($embedUrl) && $embedUrl !== '') {
+            $this->fields[$path]['urls'] = [$embedUrl];
+
+            if (preg_match(self::VIDEO_ID, $embedUrl, $match) === 1) {
+                $this->fields[$path]['videos'] = [$match[1]];
+            }
+        }
+
+        return $value;
     }
 
     /**

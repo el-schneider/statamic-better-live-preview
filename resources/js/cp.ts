@@ -115,6 +115,12 @@ addEventListener('pagehide', () => {
     }
 });
 
+// A click into an iframe of the preview page (a video player) moves the focus from here into it
+// without an event in the page; the overlay checks where the focus went.
+addEventListener('blur', () => {
+    if (frame && document.activeElement === previewFrame()) toFrame({ type: 'focus' });
+});
+
 function previewFrame(): HTMLIFrameElement | null {
     return document.querySelector<HTMLIFrameElement>('#live-preview-iframe');
 }

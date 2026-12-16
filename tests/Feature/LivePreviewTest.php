@@ -92,6 +92,18 @@ it('marks the prose items of lists and the prose cells of tables', function () {
     ])->and($html)->toContain('<li>42</li>')->toContain('<td>9000</td>');
 });
 
+it('records where a video renders and leaves its URL alone', function (string $url, string $embedUrl, array $videos) {
+    $html = livePreview(page([]), [...formValues(), 'video' => $url])->getContent();
+
+    expect($html)->toContain('<iframe src="'.$embedUrl.'">')
+        ->and(overlayConfig($html)['map']['fields']['video'])->toBe(['label' => 'Video', 'type' => 'video', 'urls' => [$embedUrl], ...$videos]);
+})->with([
+    'YouTube' => ['https://www.youtube.com/watch?v=aqz-KE-bpKQ', 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ', ['videos' => ['aqz-KE-bpKQ']]],
+    'youtu.be' => ['https://youtu.be/aqz-KE-bpKQ', 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ', ['videos' => ['aqz-KE-bpKQ']]],
+    'Vimeo' => ['https://vimeo.com/76979871', 'https://player.vimeo.com/video/76979871?dnt=1', ['videos' => ['76979871']]],
+    'file' => ['https://cdn.example.com/film.mp4', 'https://cdn.example.com/film.mp4', []],
+]);
+
 it('marks new entries, which have no id yet', function () {
     page([], 'about');
 

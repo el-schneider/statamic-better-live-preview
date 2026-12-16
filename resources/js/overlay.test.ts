@@ -219,4 +219,44 @@ describe('inline overlay', () => {
         // InjectOverlay serves the page to Live Preview requests only; the CP's origin is unknown before `init`.
         expect(targets).toEqual(['*']);
     });
+
+    describe('a click into a video player, which the page never sees', () => {
+        const video = { label: 'Video', type: 'video', videos: ['abc'] };
+        const focus = (src: string) => {
+            // srcdoc keeps happy-dom from loading the player.
+            document.body.innerHTML = `<iframe srcdoc="" src="${src}"></iframe>`;
+            stop = start({ ...config, map: { ...config.map, fields: { video } } });
+            vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.querySelector('iframe'));
+        };
+        const player = 'https://www.youtube-nocookie.com/embed/abc';
+
+        it('selects the video’s field when the page loses focus to it, or the CP does', () => {
+            focus(player);
+            fromCp({ type: 'init', inspect: true });
+
+            window.dispatchEvent(new FocusEvent('blur'));
+            expect(posted.at(-1)).toMatchObject({ type: 'select', path: 'video' });
+
+            posted = [];
+            fromCp({ type: 'focus' });
+            expect(posted).toMatchObject([{ type: 'select', path: 'video' }]);
+        });
+
+        it('selects nothing for iframes without a field, for Tab, with Inspect off or from another origin', () => {
+            focus('https://maps.example.com/embed');
+            fromCp({ type: 'init', inspect: true });
+            fromCp({ type: 'focus' });
+            stop();
+
+            focus(player);
+            fromCp({ type: 'init', inspect: true });
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+            window.dispatchEvent(new FocusEvent('blur'));
+            fromCp({ type: 'focus' }, 'https://evil.test');
+            fromCp({ type: 'inspect', enabled: false });
+            fromCp({ type: 'focus' });
+
+            expect(posted.filter((message) => message.type === 'select')).toEqual([]);
+        });
+    });
 });

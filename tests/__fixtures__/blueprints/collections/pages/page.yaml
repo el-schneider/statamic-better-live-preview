@@ -16,6 +16,7 @@ tabs:
           - { handle: cta, field: { type: link } }
           - { handle: features, field: { type: list } }
           - { handle: pricing, field: { type: table } }
+          - { handle: video, field: { type: video } }
           -
             handle: seo
             field:

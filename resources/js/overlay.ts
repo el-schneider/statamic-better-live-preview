@@ -6,7 +6,14 @@
  * Headless frontends start it through the npm package instead. Their framework owns the DOM
  * and hydrates against it, so the overlay leaves the payloads in place and reads around them.
  */
-import { breadcrumb, createUrlMatcher, isParentMessage, parseConfig, setFieldsOfKind } from './overlay-model';
+import {
+    breadcrumb,
+    createUrlMatcher,
+    isMediaField,
+    isParentMessage,
+    parseConfig,
+    setFieldsOfKind,
+} from './overlay-model';
 import { decode, mayHavePayload } from './stega';
 import type { Body, FrameMessage, OverlayConfig } from './types';
 
@@ -15,7 +22,7 @@ const HOVER_ATTRIBUTE = 'data-better-live-preview-hover';
 const LABELLED_ATTRIBUTES = new Set(['alt', 'title', 'aria-label', 'placeholder']);
 const LANDMARKS = new Set(['HTML', 'BODY', 'MAIN', 'HEADER', 'FOOTER', 'NAV', 'ASIDE']);
 const MEDIA = 'img, picture, video, svg, figure, canvas, iframe';
-const URL_ELEMENTS = 'a[href], img, source, video';
+const URL_ELEMENTS = 'a[href], img, source, video, iframe';
 const CONFIG = 'script[type="application/json"]#better-live-preview-config';
 const URL_ATTRIBUTES = new Set(['href', 'src', 'srcset', 'poster']);
 /** Attributes that can carry a payload or point to an asset or page. Others (style, class) change too often to watch. */
@@ -67,6 +74,8 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
     let drawn: Drawn | null = null;
     let pinned: Target | null = null;
     let stepOut = false;
+    /** Tab is down: focus moving into an iframe now comes from the keyboard, not a click. */
+    let tabbing = false;
     let frame = 0;
     /** The last hit test, reused while the pointer stays on the same element. */
     let lastHit: { element: Element; stepOut: boolean; scans: number; target: Target | null } | null = null;
@@ -160,11 +169,11 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
 
             mark(
                 target,
-                fields.filter((field) => map.fields[field]?.type === 'assets'),
+                fields.filter((field) => isMediaField(map.fields[field])),
             );
             mark(
                 target,
-                fields.filter((field) => map.fields[field]?.type !== 'assets'),
+                fields.filter((field) => !isMediaField(map.fields[field])),
                 links,
             );
         }
@@ -479,6 +488,7 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
     addEventListener(
         'keydown',
         (event) => {
+            if (event.key === 'Tab') tabbing = true;
             if (event.key === 'Alt' && !stepOut) {
                 stepOut = true;
                 schedule();
@@ -495,6 +505,7 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
     addEventListener(
         'keyup',
         (event) => {
+            if (event.key === 'Tab') tabbing = false;
             if (event.key === 'Alt') {
                 stepOut = false;
                 schedule();
@@ -503,11 +514,13 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         { signal },
     );
 
-    // Alt released outside the frame sends no keyup here.
     addEventListener(
         'blur',
         () => {
+            selectFocusedFrame();
+            // Alt and Tab released outside the frame send no keyup here.
             stepOut = false;
+            tabbing = false;
             schedule();
         },
         { signal },
@@ -518,19 +531,47 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         'click',
         (event) => {
             if (!enabled || !parentOrigin || !(event.target instanceof Element) || event.target === host) return;
-
-            const targets = targetsAt(event.target, event.clientX, event.clientY);
-            const target = targets[event.altKey && targets.length > 1 ? 1 : 0];
-            if (!target) return;
+            if (!select(event.target, event.clientX, event.clientY, event.altKey)) return;
 
             event.preventDefault();
             event.stopImmediatePropagation();
-            pinned = null;
-            show(target);
-            send({ type: 'select', ref: map.ref, path: target.path });
         },
         { capture: true, signal },
     );
+
+    /**
+     * A click into a cross-origin iframe (a video player) reaches neither this page's click nor its
+     * pointer events; only focus moves into the iframe. This page sees that as `blur` if it had the
+     * focus, else the CP sends `focus`. Playback goes on; the click selects the field whose URL the
+     * iframe shows. Tabbing into the iframe selects nothing.
+     */
+    function selectFocusedFrame(): void {
+        const focused = document.activeElement;
+        if (
+            !enabled ||
+            !parentOrigin ||
+            tabbing ||
+            !(focused instanceof HTMLIFrameElement) ||
+            !pathsOf(focused).length
+        ) {
+            return;
+        }
+
+        const rect = focused.getBoundingClientRect();
+        select(focused, rect.left + 1, rect.top + 1, stepOut);
+    }
+
+    /** Tells the CP to open the field (or, with `outer`, the set around it) at the point; false when nothing maps there. */
+    function select(element: Element, x: number, y: number, outer: boolean): boolean {
+        const targets = targetsAt(element, x, y);
+        const target = targets[outer && targets.length > 1 ? 1 : 0];
+        if (!target) return false;
+
+        pinned = null;
+        show(target);
+        send({ type: 'select', ref: map.ref, path: target.path });
+        return true;
+    }
 
     // Scrolling and resizing only move what is drawn, once per frame.
     let reposition = 0;
@@ -577,6 +618,11 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
 
             if (event.data.type === 'inspect') {
                 setEnabled(event.data.enabled);
+                return;
+            }
+
+            if (event.data.type === 'focus') {
+                selectFocusedFrame();
                 return;
             }
 

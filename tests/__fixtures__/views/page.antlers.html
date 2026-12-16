@@ -5,6 +5,7 @@
 <a class="cta" href="{{ cta }}">More</a>
 {{ if features }}<ul>{{ features }}<li>{{ value }}</li>{{ /features }}</ul>{{ /if }}
 {{ if pricing }}<table>{{ pricing }}<tr>{{ cells }}<td>{{ value }}</td>{{ /cells }}</tr>{{ /pricing }}</table>{{ /if }}
+{{ if video }}<iframe src="{{ video | embed_url }}"></iframe>{{ /if }}
 <section id="{{ anchor_id }}" data-width="{{ width }}" data-price="{{ price }}"></section>
 <div class="teaser">{{ teaser | markdown }}</div>
 <p class="seo">{{ seo:description }}</p>

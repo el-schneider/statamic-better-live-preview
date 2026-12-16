@@ -24,6 +24,8 @@ export interface FieldInfo {
     urls?: string[];
     /** Asset ids (`container::path`), for matching Glide URLs. */
     assets?: string[];
+    /** YouTube and Vimeo video ids, for matching players, thumbnails and watch links. */
+    videos?: string[];
 }
 
 export interface SetInfo {
@@ -64,6 +66,8 @@ export type ParentMessage = Envelope &
         | { type: 'config'; config: OverlayConfig }
         | { type: 'inspect'; enabled: boolean }
         | { type: 'highlight'; path: string | null; reveal: boolean }
+        /** Focus moved from the CP into the frame, maybe with a click into an iframe of the page (a video player). */
+        | { type: 'focus' }
     );
 
 /** A message without its envelope. */
