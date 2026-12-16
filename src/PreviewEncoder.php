@@ -35,8 +35,15 @@ use function is_object;
 use function is_string;
 use function method_exists;
 use function preg_match;
+use function preg_match_all;
 use function report;
 use function rtrim;
+use function str_contains;
+use function str_ends_with;
+use function strlen;
+use function strpos;
+use function strrpos;
+use function substr;
 use function trim;
 
 /**
@@ -52,8 +59,23 @@ use function trim;
  */
 final class PreviewEncoder
 {
-    /** A last Markdown line that is block syntax: a code fence, a thematic break or setext underline, a link reference definition. */
-    private const MARKDOWN_BLOCK_END = '/(?:^|\n) {0,3}(?:```|~~~|(?:[-*_][ \t]*){3,}$|(?:=+|-+)[ \t]*$|\[[^\]\n]+\]:)[^\n]*$/';
+    /**
+     * Text and Bard: the payload goes before trailing whitespace only. `truncate` and `safe_truncate`
+     * count it, and at the very end it is what gets cut, not the closing punctuation.
+     */
+    private const SPACE = '/\s*\z/u';
+
+    /**
+     * Markdown: the payload goes before trailing whitespace and sentence punctuation too, so it stays
+     * inside closing emphasis, table rows and container lines; a rendering check guards the rest.
+     * No `)` or `]`: in Markdown that ends with a link the payload would land in the link's URL.
+     */
+    private const TAIL = '/[\s.,;:!?…。、！？；：，．؟؛،۔।॥"\'”’»›」』）】〕〉》]*\z/u';
+
+    /** An opening code or pre tag; `<code-block>` is another element. */
+    private const CODE_OPEN = '~<(?:code|pre)(?=[\s/>])~i';
+
+    private const CODE_CLOSE = '~</(?:code|pre)\s*>~i';
 
     /** @var array<string, FieldInfo> */
     private array $fields = [];
@@ -93,6 +115,56 @@ final class PreviewEncoder
         return ['ref' => $encoder->reference, 'fields' => $encoder->fields, 'sets' => $encoder->sets];
     }
 
+    /** Where the trailing part that the pattern matches starts. */
+    private static function tailStart(string $value, string $tail = self::TAIL): int
+    {
+        preg_match($tail, $value, $match, PREG_OFFSET_CAPTURE);
+
+        return $match[0][1] ?? strlen($value);
+    }
+
+    private static function insert(string $value, string $hidden, string $tail = self::TAIL): string
+    {
+        $at = self::tailStart($value, $tail);
+
+        return substr($value, 0, $at).$hidden.substr($value, $at);
+    }
+
+    /** Whether every copy of the payload sits in text: not inside a tag, not in code. */
+    private static function inTextOnly(string $html, string $hidden): bool
+    {
+        for ($at = strpos($html, $hidden); $at !== false; $at = strpos($html, $hidden, $at + 1)) {
+            $before = substr($html, 0, $at);
+
+            $open = strrpos($before, '<');
+            $close = strrpos($before, '>');
+
+            if ($open !== false && ($close === false || $open > $close)) {
+                return false;
+            }
+
+            if (preg_match_all(self::CODE_OPEN, $before) > preg_match_all(self::CODE_CLOSE, $before)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<mixed>  $node
+     */
+    private static function isCode(array $node): bool
+    {
+        foreach (is_array($node['marks'] ?? null) ? $node['marks'] : [] as $mark) {
+            if (is_array($mark) && ($mark['type'] ?? null) === 'code') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function value(Field $field, mixed $value, string $path, ?string $set): mixed
     {
         $fieldtype = $field->fieldtype();
@@ -114,8 +186,7 @@ final class PreviewEncoder
             $fieldtype instanceof Group => is_array($value) ? $this->group($fieldtype->fields(), $value, $path.'.', $set) : $value,
             $fieldtype instanceof Text => in_array($field->get('input_type', 'text'), ['text', null], true) ? $this->text($field, $value, $path) : $value,
             $fieldtype instanceof Textarea => $this->text($field, $value, $path),
-            // A payload after a closing fence, a rule, a setext underline or a link reference turns it into text.
-            $fieldtype instanceof Markdown => is_string($value) && preg_match(self::MARKDOWN_BLOCK_END, rtrim($value)) === 1 ? $value : $this->text($field, $value, $path),
+            $fieldtype instanceof Markdown => $this->markdown($fieldtype, $field, $value, $path),
             $fieldtype instanceof Assets, $fieldtype instanceof Relationship, $fieldtype instanceof Link => $this->targets($field, $value, $path),
             default => $value,
         };
@@ -199,7 +270,7 @@ final class PreviewEncoder
     }
 
     /**
-     * Appends the payload to the last text node of every block, so each paragraph,
+     * Adds the payload to the last text node of every block but code, so each paragraph,
      * heading and list item maps to the field on its own.
      *
      * @param  array<int, mixed>  $nodes
@@ -210,12 +281,12 @@ final class PreviewEncoder
         $last = null;
 
         foreach ($nodes as $index => $node) {
-            if (! is_array($node) || ($node['type'] ?? null) === 'set') {
+            if (! is_array($node) || in_array($node['type'] ?? null, ['set', 'codeBlock'], true)) {
                 continue;
             }
 
             if (($node['type'] ?? null) === 'text') {
-                if (is_string($node['text'] ?? null) && trim($node['text']) !== '') {
+                if (is_string($node['text'] ?? null) && trim($node['text']) !== '' && ! self::isCode($node)) {
                     $last = $index;
                 }
 
@@ -228,7 +299,7 @@ final class PreviewEncoder
         }
 
         if ($last !== null) {
-            $nodes[$last]['text'] .= $hidden;
+            $nodes[$last]['text'] = self::insert($nodes[$last]['text'], $hidden, self::SPACE);
         }
 
         return $nodes;
@@ -240,7 +311,42 @@ final class PreviewEncoder
             return $value;
         }
 
-        return $value.$this->hidden($path);
+        return self::insert($value, $this->hidden($path), self::SPACE);
+    }
+
+    /**
+     * Markdown extensions (containers, tables, attributes, highlighters) differ per site, so instead
+     * of listing the endings a payload breaks, the value keeps its payload only if it renders the
+     * same without it and the payload lands in text.
+     */
+    private function markdown(Markdown $fieldtype, Field $field, mixed $value, string $path): mixed
+    {
+        if (! is_string($value) || $this->isIgnored($field) || ! Stega::isProse($value)) {
+            return $value;
+        }
+
+        // Right after raw HTML the payload would sit between tags, which the stripped output can't tell.
+        if (str_ends_with(rtrim(substr($value, 0, self::tailStart($value))), '>')) {
+            return $value;
+        }
+
+        $hidden = $this->hidden($path);
+        $encoded = self::insert($value, $hidden);
+
+        try {
+            $html = $fieldtype->augment($value);
+            $encodedHtml = $fieldtype->augment($encoded);
+        } catch (Throwable $e) {
+            // The template reports it if it renders the field.
+            report($e);
+
+            return $value;
+        }
+
+        $keeps = is_string($html) && is_string($encodedHtml) && str_contains($encodedHtml, $hidden)
+            && self::inTextOnly($encodedHtml, $hidden) && Stega::strip($encodedHtml) === $html;
+
+        return $keeps ? $encoded : $value;
     }
 
     /**
