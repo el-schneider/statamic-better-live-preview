@@ -7,6 +7,7 @@ namespace ElSchneider\BetterLivePreview;
 use ElSchneider\BetterLivePreview\Http\Middleware\EncodeLivePreview;
 use ElSchneider\BetterLivePreview\Http\Middleware\InjectOverlay;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Blade;
 use Statamic\CP\LivePreview as CoreLivePreview;
 use Statamic\Fields\FieldtypeRepository;
 use Statamic\Providers\AddonServiceProvider;
@@ -49,6 +50,9 @@ final class ServiceProvider extends AddonServiceProvider
 
         // Also while disabled: routes that name the alias must still resolve.
         $this->app->make(Router::class)->aliasMiddleware(EncodeLivePreview::ALIAS, EncodeLivePreview::class);
+
+        // Compiled views are shared between requests: the check runs when the view renders.
+        Blade::directive('betterLivePreviewField', fn (string $handle) => '<?php echo \\'.LivePreview::class.'::fieldAttribute('.$handle.'); ?>');
 
         // Show in preview for every fieldtype, addons' included; read per request, after all of them registered.
         Statamic::provideToScript(['betterLivePreview' => fn () => ['fieldtypes' => app(FieldtypeRepository::class)->handles()->values()->all()]]);
