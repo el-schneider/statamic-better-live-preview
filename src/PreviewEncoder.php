@@ -62,8 +62,9 @@ final class PreviewEncoder
     /**
      * Where a payload goes: before trailing whitespace and sentence punctuation, so modifiers that
      * work on the end of a string (`widont`, `remove_right`) and Markdown line ends still see them.
+     * No `)` or `]`: in Markdown that ends with a link the payload would land in the link's URL.
      */
-    private const TAIL = '/[\s.,;:!?…。、！？；：，．؟؛،۔।॥"\'”’»›)\]」』）】〕〉》]*\z/u';
+    private const TAIL = '/[\s.,;:!?…。、！？；：，．؟؛،۔।॥"\'”’»›」』）】〕〉》]*\z/u';
 
     /** An opening code or pre tag; `<code-block>` is another element. */
     private const CODE_OPEN = '~<(?:code|pre)(?=[\s/>])~i';
