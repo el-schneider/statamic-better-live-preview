@@ -221,14 +221,15 @@ describe('inline overlay', () => {
     });
 
     describe('a click into a video player, which the page never sees', () => {
-        const video = { label: 'Video', type: 'video', videos: ['abc'] };
+        const video = { label: 'Video', type: 'video', videos: ['youtube:aqz-KE-bpKQ'] };
+        const player = 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ';
         const focus = (src: string) => {
             // srcdoc keeps happy-dom from loading the player.
-            document.body.innerHTML = `<iframe srcdoc="" src="${src}"></iframe>`;
+            document.body.innerHTML = `<p>Intro</p><iframe srcdoc="" src="${src}"></iframe>`;
             stop = start({ ...config, map: { ...config.map, fields: { video } } });
             vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.querySelector('iframe'));
         };
-        const player = 'https://www.youtube-nocookie.com/embed/abc';
+        const selects = () => posted.filter((message) => message.type === 'select');
 
         it('selects the video’s field when the page loses focus to it, or the CP does', () => {
             focus(player);
@@ -242,21 +243,48 @@ describe('inline overlay', () => {
             expect(posted).toMatchObject([{ type: 'select', path: 'video' }]);
         });
 
-        it('selects nothing for iframes without a field, for Tab, with Inspect off or from another origin', () => {
-            focus('https://maps.example.com/embed');
+        it('keeps the video outlined after the next frame, not the element the pointer crossed', async () => {
+            focus(player);
+            fromCp({ type: 'init', inspect: true });
+            const iframe = document.querySelector('iframe')!;
+            document.querySelector('p')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+
+            window.dispatchEvent(new FocusEvent('blur'));
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+
+            expect(iframe.hasAttribute('data-better-live-preview-hover')).toBe(true);
+        });
+
+        it('lets go of the iframe once selected, so a later focus change that does not enter it selects nothing', () => {
+            focus(player);
+            fromCp({ type: 'init', inspect: true });
+            const blur = vi.spyOn(document.querySelector('iframe')!, 'blur');
+
+            fromCp({ type: 'focus' });
+
+            expect(blur).toHaveBeenCalledOnce();
+        });
+
+        it('selects nothing for iframes without a field, for Tab, with Inspect off, before init or from elsewhere', () => {
+            focus('https://maps.example.com/embed/aqz-KE-bpKQ');
             fromCp({ type: 'init', inspect: true });
             fromCp({ type: 'focus' });
             stop();
 
             focus(player);
+            fromCp({ type: 'focus' });
             fromCp({ type: 'init', inspect: true });
             window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
             window.dispatchEvent(new FocusEvent('blur'));
             fromCp({ type: 'focus' }, 'https://evil.test');
+            window.dispatchEvent(
+                new MessageEvent('message', { data: { ...envelope, type: 'focus' }, origin: CP, source: null }),
+            );
             fromCp({ type: 'inspect', enabled: false });
             fromCp({ type: 'focus' });
 
-            expect(posted.filter((message) => message.type === 'select')).toEqual([]);
+            expect(selects()).toEqual([]);
         });
     });
 });

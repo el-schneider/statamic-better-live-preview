@@ -517,11 +517,12 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
     addEventListener(
         'blur',
         () => {
-            selectFocusedFrame();
+            const selected = selectFocusedFrame();
             // Alt and Tab released outside the frame send no keyup here.
             stepOut = false;
             tabbing = false;
-            schedule();
+            // A selection drew its target already.
+            if (!selected) schedule();
         },
         { signal },
     );
@@ -545,7 +546,7 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
      * focus, else the CP sends `focus`. Playback goes on; the click selects the field whose URL the
      * iframe shows. Tabbing into the iframe selects nothing.
      */
-    function selectFocusedFrame(): void {
+    function selectFocusedFrame(): boolean {
         const focused = document.activeElement;
         if (
             !enabled ||
@@ -554,11 +555,16 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
             !(focused instanceof HTMLIFrameElement) ||
             !pathsOf(focused).length
         ) {
-            return;
+            return false;
         }
 
         const rect = focused.getBoundingClientRect();
-        select(focused, rect.left + 1, rect.top + 1, stepOut);
+        // The page keeps the iframe as its focused element after the CP took the focus; without
+        // this, a later focus change that does not enter the iframe (its scrollbar) would select it again.
+        focused.blur();
+        // The pointer is over the iframe now, not over the element it crossed on its way in.
+        hovered = { element: focused, x: rect.left + 1, y: rect.top + 1 };
+        return select(focused, hovered.x, hovered.y, stepOut);
     }
 
     /** Tells the CP to open the field (or, with `outer`, the set around it) at the point; false when nothing maps there. */
