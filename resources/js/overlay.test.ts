@@ -287,4 +287,83 @@ describe('inline overlay', () => {
             expect(selects()).toEqual([]);
         });
     });
+
+    it('maps the whole card of a related entry, its image included, to the entry’s fields', () => {
+        document.body.innerHTML = `<div>${member(0, 'Ines')}${member(1, 'Tomas')}</div>`;
+        startTeam();
+
+        expect(click(document.querySelectorAll('img')[1])).toMatchObject({
+            type: 'select',
+            path: 'members.1.portrait',
+        });
+        expect(click(document.querySelectorAll('figure')[0])).toMatchObject({ type: 'select', path: 'members.0' });
+        expect(click(document.querySelectorAll('p')[1])).toMatchObject({ type: 'select', path: 'members.1.bio' });
+    });
+
+    it('gives the images of a figure card to the entry’s assets fields in order', () => {
+        document.body.innerHTML = `<div>${member(0, 'Ines', '<img src="/img/logo.png">')}${member(1, 'Tomas')}</div>`;
+        startTeam();
+
+        expect(click(document.querySelectorAll('img')[1])).toMatchObject({ type: 'select', path: 'members.0.logo' });
+    });
+
+    it('places the card of a related entry that the navigation shows too', () => {
+        document.body.innerHTML = `<nav><a href="#ines">Ines${hidden('members.0.title')}</a></nav><main>${member(0, 'Ines')}${member(1, 'Tomas')}</main>`;
+        startTeam();
+
+        expect(click(document.querySelectorAll('figure')[0])).toMatchObject({ type: 'select', path: 'members.0' });
+        expect(click(document.querySelector('nav a')!)).toMatchObject({ type: 'select', path: 'members.0.title' });
+        expect(document.querySelector('[data-better-live-preview-hover]')).toBe(document.querySelector('nav a'));
+    });
+
+    it('places the card of a related entry that a teaser in the page header shows too', () => {
+        document.body.innerHTML = `<header><article><footer><a href="#ines">Ines${hidden('members.0.title')}</a></footer></article></header><main>${member(0, 'Ines')}${member(1, 'Tomas')}</main>`;
+        startTeam();
+
+        expect(click(document.querySelectorAll('figure')[0])).toMatchObject({ type: 'select', path: 'members.0' });
+    });
+
+    it('outlines a field where the pointer is when the navigation shows it too', () => {
+        document.body.innerHTML = `<nav><a href="#">Welcome${hidden('title')}</a></nav><main><div><h1>Welcome${hidden('title')}</h1><p>Welcome${hidden('title')}</p></div></main>`;
+        stop = start(config);
+        fromCp({ type: 'init', inspect: true }, location.origin);
+
+        click(document.querySelector('nav a')!);
+        expect(document.querySelector('[data-better-live-preview-hover]')).toBe(document.querySelector('nav a'));
+        // Both elements in the content share one outline.
+        click(document.querySelector('h1')!);
+        expect(document.querySelector('[data-better-live-preview-hover]')).toBe(document.querySelector('main > div'));
+    });
 });
+
+/** A team member card as a related entry renders it: an unmarked portrait, a marked name and bio. */
+function member(index: number, name: string, extra = ''): string {
+    return `<figure><img src="/img/${name}.jpg">${extra}<h3>${name}${hidden(`members.${index}.title`)}</h3><p>Bio${hidden(`members.${index}.bio`)}</p></figure>`;
+}
+
+/** Starts the inline overlay with two related team members, each with a portrait and a logo field. */
+function startTeam(): void {
+    const fields = (index: number) => ({
+        [`members.${index}.title`]: { label: 'Title', type: 'text', set: `members.${index}` },
+        [`members.${index}.bio`]: { label: 'Bio', type: 'textarea', set: `members.${index}` },
+        [`members.${index}.portrait`]: { label: 'Portrait', type: 'assets', set: `members.${index}` },
+        [`members.${index}.logo`]: { label: 'Logo', type: 'assets', set: `members.${index}` },
+    });
+    stop = start({
+        ...config,
+        map: {
+            ref: 'entry::1',
+            fields: { members: { label: 'Team', type: 'entries' }, ...fields(0), ...fields(1) },
+            sets: {
+                'members.0': { label: 'Ines', type: '', parent: 'members' },
+                'members.1': { label: 'Tomas', type: '', parent: 'members' },
+            },
+        },
+    });
+    fromCp({ type: 'init', inspect: true }, location.origin);
+}
+
+function click(element: Element): FrameMessage | undefined {
+    element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    return posted.at(-1);
+}

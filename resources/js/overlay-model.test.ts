@@ -33,6 +33,38 @@ const map: FieldMap = {
     },
 };
 
+/** A related article as PreviewEncoder maps it: a set of its relation field, titled by the article. */
+const related: FieldMap = {
+    ref: 'entry::1',
+    fields: {
+        related: { label: 'Related articles', type: 'entries', urls: ['/journal/patience'] },
+        'related.0.title': { label: 'Title', type: 'text', set: 'related.0' },
+        'related.0.excerpt': { label: 'Excerpt', type: 'textarea', set: 'related.0' },
+        'related.0.hero_image': { label: 'Hero image', type: 'assets', set: 'related.0', assets: ['images::a.jpg'] },
+    },
+    sets: { 'related.0': { label: 'What a timber pavilion taught us', type: '', parent: 'related' } },
+};
+
+describe('related items', () => {
+    it('label the chip with the relation field, the item’s title and its field', () => {
+        expect(breadcrumb(related, 'related.0.excerpt')).toEqual([
+            'Related articles',
+            'What a timber pavilion taught us',
+            'Excerpt',
+        ]);
+    });
+
+    it('give their card’s unmarked image to the item’s assets field', () => {
+        expect(setFieldsOfKind(related, 'related.0', 'media')).toEqual(['related.0.hero_image']);
+    });
+
+    it('pass the config check', () => {
+        const outline = { color: '#2563eb', labelColor: '#fff', haloColor: null, offset: 3 };
+
+        expect(parseConfig(JSON.stringify({ map: related, outline }))).toEqual({ map: related, outline });
+    });
+});
+
 describe('breadcrumb', () => {
     it('lists fields and sets from the outside in', () => {
         expect(breadcrumb(map, 'page_builder.a.cards.b.title')).toEqual([

@@ -212,8 +212,12 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
 
         for (const path of paths) {
             // Elements that also point elsewhere (a link to a page several fields link to) don't place the region.
-            const own = marked.filter(([, candidates]) => candidates.every((candidate) => within(path, candidate)));
-            if (!own.length) continue;
+            let own = marked.filter(([, candidates]) => candidates.every((candidate) => within(path, candidate)));
+            // A related entry can show up again in the site's navigation or footer; its region is where the content is.
+            const inContent = own.filter(([element]) => !inPageChrome(element));
+            if (inContent.length) own = inContent;
+            // A field shown once is its own element; it gets a region only when it spans several.
+            if (!own.length || (!Object.hasOwn(map.sets, path) && own.length < 2)) continue;
 
             let region = commonAncestor(own.map(([element]) => element));
             if (LANDMARKS.has(region.tagName) || !holdsOnly(path, region)) continue;
@@ -246,7 +250,9 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
             const paths = pathsOf(element);
             if (paths.length) {
                 const path = pickPath(element, paths, x, y);
-                add(path, regionOf.get(path) ?? element);
+                // The region elsewhere (a related entry's card, while the pointer is on its link in the navigation) is not this.
+                const region = regionOf.get(path);
+                add(path, region?.contains(element) ? region : element);
             }
 
             for (const path of regions.get(element) ?? []) {
@@ -284,15 +290,21 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         for (const kind of ['media', 'link'] as const) {
             const selector = kind === 'media' ? MEDIA : 'a[href]';
             const element = start.closest(selector);
-            if (!element || !region.contains(element)) continue;
+            // A region that is itself a figure (a card) maps to its set, not to the set's image.
+            if (!element || element === region || !region.contains(element)) continue;
 
             const fields = setFieldsOfKind(map, set, kind);
             if (!fields.length) continue;
 
+            // The media element around another one inside the region (a picture around its img); the region itself doesn't count.
+            const outer = (candidate: Element) => {
+                const parent = candidate.parentElement?.closest(selector);
+                return parent && parent !== region && region.contains(parent) ? parent : null;
+            };
             const unmarked = [...region.querySelectorAll(selector)].filter(
-                (candidate) => !pathsOf(candidate).length && !candidate.parentElement?.closest(selector),
+                (candidate) => !pathsOf(candidate).length && !outer(candidate),
             );
-            const index = Math.max(0, unmarked.indexOf(element.parentElement?.closest(selector) ?? element));
+            const index = Math.max(0, unmarked.indexOf(outer(element) ?? element));
 
             return { path: fields[Math.min(index, fields.length - 1)], element };
         }
@@ -808,6 +820,17 @@ function separator(): HTMLElement {
     element.setAttribute('aria-hidden', 'true');
     element.textContent = '›';
     return element;
+}
+
+/** Inside a navigation, or inside a header or footer of the page rather than of its content. */
+function inPageChrome(element: Element): boolean {
+    for (let landmark = element.closest('nav, header, footer'); landmark;) {
+        const content = landmark.parentElement?.closest('main, article');
+        if (landmark.tagName === 'NAV' || !content) return true;
+        landmark = landmark.parentElement?.closest('nav, header, footer') ?? null;
+    }
+
+    return false;
 }
 
 function commonAncestor(elements: Element[]): Element {

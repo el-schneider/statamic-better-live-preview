@@ -6,8 +6,12 @@ namespace ElSchneider\BetterLivePreview;
 
 use ElSchneider\BetterLivePreview\Http\Middleware\EncodeLivePreview;
 use ElSchneider\BetterLivePreview\Http\Middleware\InjectOverlay;
+use Illuminate\Container\Container;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Event;
+use Statamic\Contracts\Entries\EntryRepository;
 use Statamic\CP\LivePreview as CoreLivePreview;
+use Statamic\Facades\Entry;
 use Statamic\Providers\AddonServiceProvider;
 
 final class ServiceProvider extends AddonServiceProvider
@@ -51,6 +55,16 @@ final class ServiceProvider extends AddonServiceProvider
         if (! config('statamic.better-live-preview.enabled', true)) {
             return;
         }
+
+        // Octane serves each request from a copy of the booted app. A repository resolved while it
+        // booted would keep the substituted Live Preview items (core's and the related copies) for
+        // every later request. Listened for by name, as core does, since Octane isn't necessarily installed.
+        Event::listen('Laravel\Octane\Events\RequestReceived', function (object $event): void {
+            if (isset($event->sandbox) && $event->sandbox instanceof Container) {
+                $event->sandbox->forgetInstance(EntryRepository::class);
+                Entry::clearResolvedInstance(EntryRepository::class);
+            }
+        });
 
         // Live Preview toolbar inputs are core's extension point; the value travels as a `live_preview` extra.
         config([

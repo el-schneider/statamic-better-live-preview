@@ -9,5 +9,8 @@
 <section id="{{ anchor_id }}" data-width="{{ width }}" data-price="{{ price }}"></section>
 <div class="teaser">{{ teaser | markdown }}</div>
 <p class="seo">{{ seo:description }}</p>
-{{ page_builder }}<section class="{{ type }}">{{ if type == 'hero' }}<h2>{{ heading }}</h2>{{ else }}{{ items }}<p class="question">{{ question }}</p>{{ /items }}{{ /if }}</section>{{ /page_builder }}
+<ul class="related">{{ related }}<li>{{ title }}<span>{{ intro }}</span><em>{{ role }}</em>{{ features }}<b>{{ value }}</b>{{ /features }}</li>{{ /related }}</ul>
+<p class="author">{{ author }}{{ title }}{{ /author }}</p>
+<ul class="tags">{{ tags }}<li>{{ title }}</li>{{ /tags }}</ul>
+{{ page_builder }}<section class="{{ type }}">{{ if type == 'hero' }}<h2>{{ heading }}</h2>{{ people }}<p class="person">{{ title }}</p>{{ /people }}{{ else }}{{ items }}<p class="question">{{ question }}</p>{{ /items }}{{ /if }}</section>{{ /page_builder }}
 <article>{{ body }}{{ if type == 'text' }}{{ text }}{{ else }}<aside>{{ title }}</aside>{{ /if }}{{ /body }}</article>

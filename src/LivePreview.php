@@ -12,12 +12,15 @@ use Rebing\GraphQL\GraphQLController;
 use Statamic\Contracts\Tokens\Token;
 use Statamic\CP\LivePreview as CoreLivePreview;
 use Statamic\Entries\Entry;
+use Statamic\Facades\Blink;
 use Statamic\Taxonomies\LocalizedTerm;
 
 use function array_filter;
 use function array_values;
 use function in_array;
 use function is_array;
+use function is_object;
+use function method_exists;
 
 /**
  * Core hands the previewed item to the frontend through this class: the Live Preview token
@@ -39,15 +42,15 @@ final class LivePreview extends CoreLivePreview
      * Encodes a copy: with a non-serializing cache store (array, Octane) the cached item is the
      * very object the CP request created, which may be the Stache's own instance.
      *
-     * @return array{Entry|LocalizedTerm, FieldMap}
+     * @return array{Entry|LocalizedTerm, FieldMap, list<Entry>} the item, its field map and encoded copies of its related entries
      */
     public static function encode(Entry|LocalizedTerm $item): array
     {
         $item = clone $item;
         $ignoredHandles = config('statamic.better-live-preview.ignore_handles');
-        $fields = PreviewEncoder::encode($item, is_array($ignoredHandles) ? array_values(array_filter($ignoredHandles, is_string(...))) : []);
+        [$fields, $related] = PreviewEncoder::encode($item, is_array($ignoredHandles) ? array_values(array_filter($ignoredHandles, is_string(...))) : []);
 
-        return [$item, $fields];
+        return [$item, $fields, $related];
     }
 
     public function item(Token $token): mixed
@@ -64,8 +67,23 @@ final class LivePreview extends CoreLivePreview
             return $item;
         }
 
-        [$item, $fields] = self::encode($item);
+        // Single entries fields keep the entry they first augmented to for the request: before encoding, from middleware
+        // (core's key has no site), and after, the original rather than the copy.
+        Blink::flushStartingWith('entries-augment-');
+        [$item, $fields, $related] = self::encode($item);
         $request->attributes->set(self::ATTRIBUTE, ['item' => $item, 'fields' => $fields]);
+
+        // As core's token handler does with the previewed item: queries of this request find the copies.
+        foreach ($related as $copy) {
+            // The repository contract has no substitute(); Stache and Eloquent repositories do.
+            $repository = $copy->repository();
+
+            if (is_object($repository) && method_exists($repository, 'substitute')) {
+                $repository->substitute($copy);
+            }
+        }
+
+        Blink::flushStartingWith('entries-augment-');
 
         return $item;
     }

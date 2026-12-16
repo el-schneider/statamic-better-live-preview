@@ -12,6 +12,7 @@ use Statamic\Fields\Field;
 use Statamic\Fields\Fields;
 use Statamic\Fieldtypes\Assets\Assets;
 use Statamic\Fieldtypes\Bard;
+use Statamic\Fieldtypes\Entries;
 use Statamic\Fieldtypes\Grid;
 use Statamic\Fieldtypes\Group;
 use Statamic\Fieldtypes\Link;
@@ -26,17 +27,22 @@ use Statamic\Fieldtypes\Text;
 use Statamic\Fieldtypes\Textarea;
 use Statamic\Fieldtypes\Video;
 use Statamic\Modifiers\Modify;
+use Statamic\Support\Arr;
 use Statamic\Support\Str;
 use Statamic\Taxonomies\LocalizedTerm;
 use Throwable;
 
+use function array_filter;
 use function array_key_exists;
+use function array_key_first;
 use function array_map;
+use function array_search;
 use function array_unique;
 use function array_values;
 use function in_array;
 use function is_array;
 use function is_object;
+use function is_scalar;
 use function is_string;
 use function method_exists;
 use function parse_str;
@@ -51,6 +57,7 @@ use function strlen;
 use function strpos;
 use function strrpos;
 use function strtolower;
+use function strval;
 use function substr;
 use function trim;
 
@@ -60,6 +67,10 @@ use function trim;
  *
  * Paths name rows by their row id (`page_builder.a1b2c3d4.title`) instead of their index,
  * so they survive reordering between preview refreshes. Rows without an id fall back to the index.
+ *
+ * Entries that the item's entries fields point to are encoded too, one level deep, as sets of
+ * their relation field: `related.0.excerpt` is the excerpt of the entry stored first in `related`.
+ * Of their text fields only the title gets a payload; long text (textarea, Markdown, Bard) does too.
  *
  * @phpstan-type FieldInfo array{label: string, type: string, set?: string, urls?: list<string>, assets?: list<string>, videos?: list<string>}
  * @phpstan-type SetInfo array{label: string, type: string, parent: string, set?: string}
@@ -99,6 +110,14 @@ final class PreviewEncoder
     private array $sets = [];
 
     /**
+     * Entries of the previewed item's entries fields, with their field path and stored position.
+     * Null while encoding the related entries: only one level deep.
+     *
+     * @var list<array{string, int, Entry}>|null
+     */
+    private ?array $related = [];
+
+    /**
      * @param  list<string>  $ignoredHandles
      */
     private function __construct(
@@ -107,11 +126,12 @@ final class PreviewEncoder
     ) {}
 
     /**
-     * Encodes the item's values in place. Live Preview keeps edited values in supplements
-     * (existing items) or in data (items being created); both live only in this request's copy.
+     * Encodes the item's values in place, and copies of the entries it relates to.
+     * Live Preview keeps edited values in supplements (existing items) or in data (items being
+     * created); both live only in this request's copy.
      *
      * @param  list<string>  $ignoredHandles
-     * @return FieldMap
+     * @return array{FieldMap, list<Entry>} the map and the encoded copies of related entries
      */
     public static function encode(Entry|LocalizedTerm $item, array $ignoredHandles): array
     {
@@ -127,7 +147,29 @@ final class PreviewEncoder
             }
         }
 
-        return ['ref' => $encoder->reference, 'fields' => $encoder->fields, 'sets' => $encoder->sets];
+        $related = $encoder->related();
+
+        return [['ref' => $encoder->reference, 'fields' => $encoder->fields, 'sets' => $encoder->sets], $related];
+    }
+
+    /**
+     * Where the entry is in the stored ids, or a localization of it: core augments a stored id to
+     * the entry's localization in the current site.
+     *
+     * @param  list<string>  $stored
+     */
+    private static function storedIndex(array $stored, Entry $entry): ?int
+    {
+        $index = array_search((string) $entry->id(), $stored, true);
+
+        if ($index !== false) {
+            return $index;
+        }
+
+        $root = $entry->root();
+        $ids = array_map(strval(...), [$root->id(), ...$root->descendants()->map->id()->all()]);
+
+        return array_key_first(array_filter($stored, fn (string $id) => in_array($id, $ids, true)));
     }
 
     /** Where the trailing part that the pattern matches starts. */
@@ -205,6 +247,71 @@ final class PreviewEncoder
         return null;
     }
 
+    /**
+     * Encodes a copy of each related entry as a set of its relation field. An entry in several
+     * relation fields keeps the first.
+     *
+     * @return list<Entry>
+     */
+    private function related(): array
+    {
+        $found = $this->related ?? [];
+        $this->related = null;
+        $copies = [];
+
+        foreach ($found as [$path, $index, $entry]) {
+            $reference = $entry->reference();
+
+            if ($reference === $this->reference || isset($copies[$reference])) {
+                continue;
+            }
+
+            $setPath = $path.'.'.$index;
+            $this->sets[$setPath] = [
+                'label' => (string) ($entry->value('title') ?? $entry->id()),
+                'type' => '',
+                'parent' => $path,
+                ...$this->parentSet($path),
+            ];
+            $copies[$reference] = $this->relatedCopy($entry, $setPath);
+        }
+
+        return array_values($copies);
+    }
+
+    /**
+     * Encodes a copy's values as supplements, which this request renders. Values include those
+     * inherited from the origin and the collection's cascade, merged as core does, without
+     * running computed callbacks.
+     */
+    private function relatedCopy(Entry $entry, string $setPath): Entry
+    {
+        // clone copies data and supplements, so the instance the repository hands out stays clean.
+        $copy = clone $entry;
+        $fields = $copy->blueprint()->fields()->setParent($copy)->all();
+        // In one process (Octane, tests) the repository may hand out the copy of an earlier preview.
+        $copy->supplements()->forget($fields->keys()->all());
+        $values = $copy->collection()->cascade();
+
+        foreach ($copy->ancestors()->reverse() as $ancestor) {
+            $values = $values->merge($ancestor->data());
+        }
+
+        $values = $values->merge($copy->data())->except($copy->computedKeys()->all())->all();
+
+        foreach ($fields as $handle => $field) {
+            if (array_key_exists($handle, $values)) {
+                $value = $this->value($field, $values[$handle], $setPath.'.'.$handle, $setPath);
+
+                if ($value !== $values[$handle]) {
+                    $copy->setSupplement($handle, $value);
+                }
+            }
+        }
+
+        return $copy;
+    }
+
     private function value(Field $field, mixed $value, string $path, ?string $set): mixed
     {
         $fieldtype = $field->fieldtype();
@@ -230,7 +337,9 @@ final class PreviewEncoder
             $fieldtype instanceof Table => is_array($value) ? $this->table($field, $value, $path) : $value,
             $fieldtype instanceof Video => is_string($value) ? $this->video($value, $path) : $value,
             $fieldtype instanceof Markdown => $this->markdown($fieldtype, $field, $value, $path),
-            $fieldtype instanceof Assets, $fieldtype instanceof Relationship, $fieldtype instanceof Link => $this->targets($field, $value, $path),
+            $fieldtype instanceof Assets => $this->targets($field, $value, $path),
+            // Related entries' own relations are not mapped: one level deep, without their queries.
+            $fieldtype instanceof Relationship, $fieldtype instanceof Link => $this->related === null ? $value : $this->targets($field, $value, $path),
             default => $value,
         };
     }
@@ -260,7 +369,8 @@ final class PreviewEncoder
         $sets = $fieldtype instanceof Replicator ? $fieldtype->flattenedSetsConfig() : null;
 
         foreach ($rows as $index => $row) {
-            if (! is_array($row)) {
+            // Templates don't get disabled replicator sets; grids have no such thing, `enabled` is just a column there.
+            if (! is_array($row) || ($sets !== null && ($row['enabled'] ?? true) === false)) {
                 continue;
             }
 
@@ -292,7 +402,7 @@ final class PreviewEncoder
         $sets = $fieldtype->flattenedSetsConfig();
 
         foreach ($nodes as $index => $node) {
-            if (! is_array($node) || ($node['type'] ?? null) !== 'set' || ! is_array($node['attrs']['values'] ?? null)) {
+            if (! is_array($node) || ($node['type'] ?? null) !== 'set' || ! is_array($node['attrs']['values'] ?? null) || ($node['attrs']['enabled'] ?? true) === false) {
                 continue;
             }
 
@@ -350,7 +460,11 @@ final class PreviewEncoder
 
     private function text(Field $field, mixed $value, string $path): mixed
     {
-        if (! is_string($value) || $this->isIgnored($field) || ! Stega::isProse($value)) {
+        // Related items keep short text (a role, a company, list items, table cells) as is: templates compare it and use it as data.
+        $fieldtype = $field->fieldtype();
+        $shortText = $this->related === null && $field->handle() !== 'title' && ! $fieldtype instanceof Textarea && ! $fieldtype instanceof Bard;
+
+        if (! is_string($value) || $shortText || $this->isIgnored($field) || ! Stega::isProse($value)) {
             return $value;
         }
 
@@ -451,12 +565,18 @@ final class PreviewEncoder
 
         $items = $augmented instanceof Collection ? $augmented->all() : [$augmented];
 
+        // Positions in the stored ids, as in the publish form: the query leaves out drafts and missing entries.
+        $stored = $field->fieldtype() instanceof Entries ? array_map(fn ($id) => is_scalar($id) ? (string) $id : '', array_values(Arr::wrap($value))) : [];
         $urls = [];
         $assets = [];
 
         foreach ($items as $item) {
             if ($item instanceof Asset) {
                 $assets[] = $item->id();
+            }
+
+            if ($item instanceof Entry && $this->related !== null && ($index = self::storedIndex($stored, $item)) !== null) {
+                $this->related[] = [$path, $index, $item];
             }
 
             $url = match (true) {

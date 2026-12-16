@@ -6,12 +6,15 @@ tabs:
         fields:
           - { handle: title, field: { type: text } }
           - { handle: intro, field: { type: textarea } }
+          - { handle: role, field: { type: text } }
           - { handle: website, field: { type: text, input_type: url } }
           - { handle: anchor_id, field: { type: text } }
           - { handle: price, field: { type: text } }
           - { handle: width, field: { type: select, options: [wide, narrow] } }
           - { handle: teaser, field: { type: markdown } }
           - { handle: related, field: { type: entries, collections: [pages] } }
+          - { handle: author, field: { type: entries, collections: [pages], max_items: 1 } }
+          - { handle: tags, field: { type: terms, taxonomies: [tags] } }
           - { handle: image, field: { type: assets, container: assets, max_files: 1 } }
           - { handle: cta, field: { type: link } }
           - { handle: features, field: { type: list } }
@@ -35,6 +38,7 @@ tabs:
                       display: Hero
                       fields:
                         - { handle: heading, field: { type: text, display: Heading } }
+                        - { handle: people, field: { type: entries, display: People, collections: [pages] } }
                     faq:
                       display: FAQ
                       fields:

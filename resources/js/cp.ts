@@ -8,7 +8,7 @@
 import { watch } from 'vue';
 import FollowToggle from './FollowToggle.vue';
 import { isFrameMessage } from './messages';
-import { resolvePath } from './resolve';
+import { isNearer, relatedEntryLink, resolvePath } from './resolve';
 import { forgetPreview, overlayWindows, preview } from './store';
 import Toggle from './Toggle.vue';
 import type { Body, FrameMessage, OverlayConfig, ParentMessage } from './types';
@@ -213,7 +213,9 @@ async function open(container: PublishContainer, path: string): Promise<void> {
     element = find() ?? element;
     element.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
 
-    const control = resolved?.row ? firstControl(element) : ownControl(element);
+    const control = resolved?.row
+        ? firstControl(element)
+        : ((resolved?.item ? relatedEntryLink(element, resolved.item) : null) ?? ownControl(element));
     // Statamic's textarea has a `focus` prop that can shadow the native method.
     if (control) HTMLElement.prototype.focus.call(control, { preventScroll: true });
 
@@ -399,7 +401,7 @@ function remember(container: PublishContainer, paths: string[]): void {
     for (const path of paths) {
         const resolved = resolvePath(container.values.value, path);
         if (!resolved) continue;
-        if (!preview.fields.has(resolved.path)) preview.fields.set(resolved.path, path);
+        if (isNearer(path, preview.fields.get(resolved.path))) preview.fields.set(resolved.path, path);
         if (resolved.row) preview.rows.set(path.split('.').at(-1)!, path);
     }
 }
@@ -466,7 +468,7 @@ function pathAt(target: Element, ref: string, paths: string[]): string | null {
             (resolved.row
                 ? rowElement(container, resolved.path, anchors)
                 : fieldElement(container, resolved.path, anchors));
-        if (element && !elements.has(element)) elements.set(element, path);
+        if (element && isNearer(path, elements.get(element))) elements.set(element, path);
     }
 
     for (const element of ancestors(target)) {
