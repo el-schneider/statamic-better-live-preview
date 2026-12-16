@@ -15,10 +15,13 @@ const HOVER_ATTRIBUTE = 'data-better-live-preview-hover';
 const LABELLED_ATTRIBUTES = new Set(['alt', 'title', 'aria-label', 'placeholder']);
 const LANDMARKS = new Set(['HTML', 'BODY', 'MAIN', 'HEADER', 'FOOTER', 'NAV', 'ASIDE']);
 const URL_ELEMENTS = 'a[href], img, source, video';
+/** Names the field an element shows, for elements without a marker or a matching URL. */
+const FIELD_ATTRIBUTE = 'data-better-live-preview-field';
+const TARGET_ELEMENTS = `${URL_ELEMENTS}, [${FIELD_ATTRIBUTE}]`;
 const CONFIG = 'script[type="application/json"]#better-live-preview-config';
 const URL_ATTRIBUTES = new Set(['href', 'src', 'srcset', 'poster']);
 /** Attributes that can carry a payload or point to an asset or page. Others (style, class) change too often to watch. */
-const WATCHED_ATTRIBUTES = [...LABELLED_ATTRIBUTES, ...URL_ATTRIBUTES, 'content', 'value'];
+const WATCHED_ATTRIBUTES = [...LABELLED_ATTRIBUTES, ...URL_ATTRIBUTES, 'content', 'value', FIELD_ATTRIBUTE];
 
 interface Target {
     path: string;
@@ -54,6 +57,10 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
      * navigation may link to the same page, so a link counts only inside its field's set.
      */
     const links = new Map<Element, string[]>();
+    /** Elements with the field attribute and the path it resolves to, rebuilt on every scan. */
+    let attributed = new Map<Element, string[]>();
+    /** Attribute values that named no field, warned about once. */
+    const unresolved = new Set<string>();
     /** Per text node: where each field's text ends, to tell fields apart that share one text node. */
     let segments = new WeakMap<Text, { end: number; path: string }[]>();
     /** Element → set paths and multi-element field paths whose region it is. */
@@ -94,7 +101,7 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
             return !set || regionOf.get(set)?.contains(element);
         });
 
-        return [...(marks.get(element) ?? []), ...linked];
+        return [...new Set([...(marks.get(element) ?? []), ...(attributed.get(element) ?? []), ...linked])];
     }
 
     function scan(): void {
@@ -175,8 +182,41 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         }
 
         unknown = [...found].filter((path) => !Object.hasOwn(map.fields, path));
+        // The attribute resolves inside the set regions that markers and URLs place, then joins them.
+        attributed = new Map();
+        computeRegions();
+        resolveAttributes();
         computeRegions();
         scans++;
+    }
+
+    function resolveAttributes(): void {
+        for (const element of document.body.querySelectorAll(`[${FIELD_ATTRIBUTE}]`)) {
+            const value = element.getAttribute(FIELD_ATTRIBUTE)?.trim() ?? '';
+            const path = value && resolveField(element, value);
+            if (path) {
+                attributed.set(element, [path]);
+            } else if (value && Object.keys(map.fields).length && !unresolved.has(value)) {
+                // Before the map arrives every value is unknown.
+                unresolved.add(value);
+                console.warn(`Better Live Preview: ${FIELD_ATTRIBUTE}="${value}" names no field of this item.`);
+            }
+        }
+    }
+
+    /** A handle of the innermost set around the element, else a top-level handle or a full field or set path. */
+    function resolveField(element: Element, value: string): string | null {
+        for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement) {
+            const sets = (regions.get(ancestor) ?? []).filter((path) => Object.hasOwn(map.sets, path));
+            if (!sets.length) continue;
+
+            // Nested sets' paths extend their parent's.
+            const innermost = sets.reduce((longest, path) => (path.length > longest.length ? path : longest));
+            if (Object.hasOwn(map.fields, `${innermost}.${value}`)) return `${innermost}.${value}`;
+            break;
+        }
+
+        return Object.hasOwn(map.fields, value) || Object.hasOwn(map.sets, value) ? value : null;
     }
 
     /**
@@ -189,14 +229,14 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         regions = new Map();
         regionOf = new Map();
 
-        const marked = [...marks];
+        const marked = [...marks, ...attributed];
         const within = (path: string, candidate: string) => candidate === path || candidate.startsWith(path + '.');
         const holdsOnly = (path: string, region: Element) =>
             marked.every(
                 ([element, paths]) => !region.contains(element) || paths.some((candidate) => within(path, candidate)),
             );
         const counts = new Map<string, number>();
-        for (const paths of marks.values()) for (const path of paths) counts.set(path, (counts.get(path) ?? 0) + 1);
+        for (const [, paths] of marked) for (const path of paths) counts.set(path, (counts.get(path) ?? 0) + 1);
 
         const paths = [...Object.keys(map.sets), ...[...counts].filter(([, count]) => count > 1).map(([path]) => path)];
 
@@ -267,7 +307,9 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         const region = regionOf.get(path);
         if (region) return [region];
 
-        return [...new Set([...marks.keys(), ...links.keys()])].filter((element) => pathsOf(element).includes(path));
+        return [...new Set([...marks.keys(), ...attributed.keys(), ...links.keys()])].filter((element) =>
+            pathsOf(element).includes(path),
+        );
     }
 
     // --- Drawing -------------------------------------------------------------------------
@@ -594,14 +636,20 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         if (mutation.type === 'attributes') {
             // Not the payloads that scan() strips, nor script updates to a label or a value.
             const name = mutation.attributeName ?? '';
-            return URL_ATTRIBUTES.has(name) || mayHavePayload((mutation.target as Element).getAttribute(name) ?? '');
+            return (
+                URL_ATTRIBUTES.has(name) ||
+                name === FIELD_ATTRIBUTE ||
+                mayHavePayload((mutation.target as Element).getAttribute(name) ?? '')
+            );
         }
         if ([...mutation.addedNodes, ...mutation.removedNodes].some(holdsConfig)) return true;
 
         return [...mutation.addedNodes].some((node) =>
             node instanceof Element
                 ? node !== host &&
-                  (mayHavePayload(node.outerHTML) || node.matches(URL_ELEMENTS) || !!node.querySelector(URL_ELEMENTS))
+                  (mayHavePayload(node.outerHTML) ||
+                      node.matches(TARGET_ELEMENTS) ||
+                      !!node.querySelector(TARGET_ELEMENTS))
                 : mayHavePayload(node.textContent ?? ''),
         );
     }
@@ -639,7 +687,9 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
 
     /** Tells the CP which paths the page renders, and whether it needs a config, whenever that changes. */
     function announce(force = false): void {
-        const paths = [...new Set([...[...marks.values(), ...links.values()].flat(), ...regionOf.keys()])];
+        const paths = [
+            ...new Set([...[...marks.values(), ...attributed.values(), ...links.values()].flat(), ...regionOf.keys()]),
+        ];
         const key = JSON.stringify([map.ref, paths, unknown, needsConfig()]);
         if (key === announced && !force) return;
 
