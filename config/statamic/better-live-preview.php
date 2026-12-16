@@ -40,7 +40,8 @@ return [
     |
     | Fields matching these handles never receive invisible markers. Add any
     | field whose value your templates compare (==), count (length, word_count),
-    | hash or place in HTML attributes (id, class, href). Wildcards such as
+    | trim at the end (remove_right, ends_with), hash or place in HTML
+    | attributes (id, class, href). Wildcards such as
     | `seo_*` and `*_id` are supported. Numbers, dates, URLs, emails, paths
     | and non-text `input_type` fields are skipped automatically.
     |
