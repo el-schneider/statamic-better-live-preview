@@ -116,9 +116,17 @@ addEventListener('pagehide', () => {
 });
 
 // A click into an iframe of the preview page (a video player) moves the focus from here into it
-// without an event in the page; the overlay checks where the focus went.
+// without an event in the page; the overlay checks where the focus went. Not for Tab, which is no click.
+let tabbing = false;
+addEventListener('keydown', (event) => (tabbing = event.key === 'Tab'), { capture: true });
+addEventListener('keyup', () => (tabbing = false), { capture: true });
 addEventListener('blur', () => {
-    if (frame && document.activeElement === previewFrame()) toFrame({ type: 'focus' });
+    const iframe = previewFrame();
+    if (frame && preview.inspect && !tabbing && iframe && document.activeElement === iframe) {
+        postToOwnFrame({ type: 'focus' }, frame.ref);
+    }
+    // Tab released elsewhere sends no keyup here.
+    tabbing = false;
 });
 
 function previewFrame(): HTMLIFrameElement | null {
@@ -380,6 +388,9 @@ const MAPPED_FIELDTYPES = [
     'replicator',
     'grid',
     'group',
+    'list',
+    'table',
+    'video',
 ];
 
 /** What the current preview renders, as publish form paths and row ids. */
