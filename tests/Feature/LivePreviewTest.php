@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use ElSchneider\BetterLivePreview\PreviewEncoder;
 use ElSchneider\BetterLivePreview\ServiceProvider;
+use ElSchneider\BetterLivePreview\Stega;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Vite;
 use Statamic\Facades\AssetContainer;
@@ -10,6 +12,7 @@ use Statamic\Facades\Entry;
 use Statamic\Facades\Markdown;
 use Statamic\Facades\Taxonomy;
 use Statamic\Facades\Term;
+use Tests\__fixtures__\ContainerExtension;
 
 beforeEach(function () {
     Storage::fake('assets', ['url' => '/assets']);
@@ -24,8 +27,8 @@ it('marks prose with field paths that name rows by their id', function () {
     expect($paths)->toMatchArray([
         'Welcome' => 'title',
         'Hello there' => 'page_builder.hero-1.heading',
-        'Why?' => 'page_builder.faq-1.items.q-1.question',
-        'A short intro.' => 'intro',
+        'Why' => 'page_builder.faq-1.items.q-1.question',
+        'A short intro' => 'intro',
         'Find us here' => 'seo.description',
         'paragraph' => 'body',
         'Heads up' => 'body.callout-1.title',
@@ -95,7 +98,7 @@ it('marks taxonomy terms', function () {
     $html = $this->get($url)->assertOk()->getContent();
 
     expect(overlayConfig($html)['map']['ref'])->toBe('term::tags::news::default')
-        ->and(hiddenPaths($html))->toMatchArray(['Latest news' => 'title', 'What happened.' => 'description']);
+        ->and(hiddenPaths($html))->toMatchArray(['Latest news' => 'title', 'What happened' => 'description']);
 });
 
 it('passes the CSP nonce to the overlay script', function () {
@@ -210,18 +213,49 @@ it('marks Markdown that ends in prose', function () {
     expect(hiddenPaths($html))->toContain('teaser');
 });
 
-it('leaves Markdown that ends in block syntax rendering as it does without the preview', function (string $markdown) {
-    $html = livePreview(page([]), [...formValues(), 'teaser' => $markdown])->getContent();
+it('places the payload before trailing whitespace and punctuation, which modifiers on the string end use', function (string $intro, string $marked) {
+    $entry = page(['intro' => $intro]);
 
-    preg_match('~<div class="teaser">(.*?)</div>~s', $html, $teaser);
+    PreviewEncoder::encode($entry, []);
 
-    expect($teaser[1])->toBe(Markdown::parse($markdown));
+    expect($entry->get('intro'))->toBe($marked.Stega::encode(['path' => 'intro']).substr($intro, strlen($marked)));
 })->with([
-    'closing code fence' => ["Some code:\n\n```\necho 1;\n```"],
-    'thematic break' => ["Some text.\n\n---"],
-    'setext heading' => ["A heading\n========="],
-    'link reference' => ["See [the docs][docs].\n\n[docs]: https://example.com"],
+    'trailing newline' => ["Ends with a newline\n", 'Ends with a newline'],
+    'trailing period' => ['Ends with a period.', 'Ends with a period'],
+    'trailing punctuation and spaces' => ['Really?! ', 'Really'],
 ]);
+
+it('places the payload in Markdown only where the output stays the same without it', function (string $markdown, ?string $marked) {
+    Markdown::addExtension(fn () => new ContainerExtension);
+    $entry = page(['teaser' => $markdown]);
+    $off = (string) $entry->augmentedValue('teaser');
+
+    PreviewEncoder::encode($entry, []);
+    $on = (string) $entry->augmentedValue('teaser');
+
+    expect(Stega::strip($on))->toBe($off)
+        ->and(hiddenPaths($on))->toBe($marked === null ? [] : [$marked => 'teaser']);
+})->with([
+    'trailing newline' => ["Some text.\n", 'Some text'],
+    'trailing period' => ['Some *markdown*.', ''],
+    'emphasis end' => ['Ask **what shape should it take?**', 'what shape should it take'],
+    'table end' => ["| a | b |\n| - | - |\n| 1 | two |\n", 'two'],
+    'container end' => ["::: tip\nBe careful.\n:::\n", 'Be careful'],
+    'HTML block end' => ["Text.\n\n<figure>\n<img src=\"/a.jpg\" alt=\"\">\n</figure>\n", null],
+    'code end' => ["Some code:\n\n```\necho 1;\n```", null],
+    'unclosed code' => ["Some code:\n\n```\necho 1;\n", null],
+    'thematic break' => ["Some text.\n\n---", 'Some text'],
+    'setext heading' => ["A heading\n=========", 'A heading'],
+    'link reference' => ["See [the docs][docs].\n\n[docs]: https://example.com", null],
+]);
+
+it('leaves Bard code blocks alone', function () {
+    $body = [['type' => 'codeBlock', 'content' => [['type' => 'text', 'text' => 'echo 1;']]]];
+
+    $html = livePreview(page([]), [...formValues(), 'body' => $body])->getContent();
+
+    expect($html)->toContain('echo 1;</code>')->and(hiddenPaths($html))->not->toContain('body');
+});
 
 it('encodes empty sets as a JSON object so parseConfig accepts entries without sets', function () {
     $html = livePreview(page([]), [...formValues(), 'page_builder' => [], 'body' => []])->assertOk()->getContent();
