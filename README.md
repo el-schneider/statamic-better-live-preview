@@ -48,7 +48,7 @@ The literal attribute works too, and it is how [headless](#headless) frontends d
 </div>
 ```
 
-Inside a set, a handle names that set's field: `handle="image"` in a page builder block selects the block's image. Without such a field in the innermost set, the handle names a top-level field. A full path from the field map, such as `page_builder.abc123.image`, works anywhere. The overlay warns in the browser console about names that match no field. Markers inside the element still win: clicking a quote's text selects its text field, and clicking around it selects the attribute's field.
+Inside a set, a handle names that set's field: `handle="image"` in a page builder block selects the block's image. Without such a field in the innermost set, the handle names a top-level field. A full path, with the row id for each set, always works, also in a set that renders no text of its own: `handle="page_builder.{id}.members"` inside a `{{ page_builder }}` loop. The overlay warns in the browser console about names that match no field. Markers inside the element still win: clicking a quote's text selects its text field, and clicking around it selects the attribute's field.
 
 ## Configuration
 
