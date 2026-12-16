@@ -374,6 +374,8 @@ const MAPPED_FIELDTYPES = [
     'replicator',
     'grid',
     'group',
+    'list',
+    'table',
 ];
 
 /** What the current preview renders, as publish form paths and row ids. */

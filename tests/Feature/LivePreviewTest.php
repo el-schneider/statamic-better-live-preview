@@ -76,6 +76,22 @@ it('records where assets and linked pages render', function (string $link, strin
     'external URL' => ['https://example.com/', 'https://example.com/'],
 ]);
 
+it('marks the prose items of lists and the prose cells of tables', function () {
+    $html = livePreview(page([]), [
+        ...formValues(),
+        'features' => ['Site survey', '42'],
+        'pricing' => [['cells' => ['Package', 'Fee']], ['cells' => ['Compact', '€6,800']], ['cells' => ['Large', '9000']]],
+    ])->getContent();
+
+    expect(hiddenPaths($html))->toMatchArray([
+        'Site survey' => 'features',
+        'Package' => 'pricing',
+        'Fee' => 'pricing',
+        'Compact' => 'pricing',
+        '€6,800' => 'pricing',
+    ])->and($html)->toContain('<li>42</li>')->toContain('<td>9000</td>');
+});
+
 it('marks new entries, which have no id yet', function () {
     page([], 'about');
 
