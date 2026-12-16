@@ -16,10 +16,12 @@ use Statamic\Fieldtypes\Grid;
 use Statamic\Fieldtypes\Group;
 use Statamic\Fieldtypes\Link;
 use Statamic\Fieldtypes\Link\ArrayableLink;
+use Statamic\Fieldtypes\Lists;
 use Statamic\Fieldtypes\Markdown;
 use Statamic\Fieldtypes\Relationship;
 use Statamic\Fieldtypes\Replicator;
 use Statamic\Fieldtypes\RowId;
+use Statamic\Fieldtypes\Table;
 use Statamic\Fieldtypes\Text;
 use Statamic\Fieldtypes\Textarea;
 use Statamic\Support\Str;
@@ -27,6 +29,7 @@ use Statamic\Taxonomies\LocalizedTerm;
 use Throwable;
 
 use function array_key_exists;
+use function array_map;
 use function array_unique;
 use function array_values;
 use function in_array;
@@ -186,6 +189,8 @@ final class PreviewEncoder
             $fieldtype instanceof Group => is_array($value) ? $this->group($fieldtype->fields(), $value, $path.'.', $set) : $value,
             $fieldtype instanceof Text => in_array($field->get('input_type', 'text'), ['text', null], true) ? $this->text($field, $value, $path) : $value,
             $fieldtype instanceof Textarea => $this->text($field, $value, $path),
+            $fieldtype instanceof Lists => is_array($value) ? array_map(fn (mixed $item): mixed => $this->text($field, $item, $path), $value) : $value,
+            $fieldtype instanceof Table => is_array($value) ? $this->table($field, $value, $path) : $value,
             $fieldtype instanceof Markdown => $this->markdown($fieldtype, $field, $value, $path),
             $fieldtype instanceof Assets, $fieldtype instanceof Relationship, $fieldtype instanceof Link => $this->targets($field, $value, $path),
             default => $value,
@@ -347,6 +352,21 @@ final class PreviewEncoder
             && self::inTextOnly($encodedHtml, $hidden) && Stega::strip($encodedHtml) === $html;
 
         return $keeps ? $encoded : $value;
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $rows
+     * @return array<int|string, mixed>
+     */
+    private function table(Field $field, array $rows, string $path): array
+    {
+        foreach ($rows as $index => $row) {
+            if (is_array($row) && is_array($row['cells'] ?? null)) {
+                $rows[$index]['cells'] = array_map(fn (mixed $cell): mixed => $this->text($field, $cell, $path), $row['cells']);
+            }
+        }
+
+        return $rows;
     }
 
     /**
