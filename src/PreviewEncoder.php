@@ -39,6 +39,8 @@ use function is_array;
 use function is_object;
 use function is_string;
 use function method_exists;
+use function parse_str;
+use function parse_url;
 use function preg_match;
 use function preg_match_all;
 use function report;
@@ -48,6 +50,7 @@ use function str_ends_with;
 use function strlen;
 use function strpos;
 use function strrpos;
+use function strtolower;
 use function substr;
 use function trim;
 
@@ -82,8 +85,12 @@ final class PreviewEncoder
 
     private const CODE_CLOSE = '~</(?:code|pre)\s*>~i';
 
-    /** The video id in a YouTube or Vimeo embed URL, as the `embed_url` modifier writes it. */
-    private const VIDEO_ID = '~^https?://(?:www\.youtube(?:-nocookie)?\.com/embed|player\.vimeo\.com/video)/([\w-]+)~';
+    private const YOUTUBE_HOST = '~^(?:(?:www\.|m\.)?youtube(?:-nocookie)?\.com|youtu\.be)$~';
+
+    private const YOUTUBE_ID = '~^[A-Za-z0-9_-]{11}$~';
+
+    /** A Vimeo video page or player: `/76979871`, `/video/…`, `/channels/staffpicks/…`, `/76979871/<privacy hash>`. */
+    private const VIMEO_PATH = '~^/(?:video/|channels/[\w-]+/|groups/[\w-]+/videos/|manage/videos/)?(\d+)(?:/|$)~';
 
     /** @var array<string, FieldInfo> */
     private array $fields = [];
@@ -171,6 +178,31 @@ final class PreviewEncoder
         }
 
         return false;
+    }
+
+    /**
+     * `youtube:<id>` or `vimeo:<id>`; '' for other YouTube and Vimeo URLs (playlists, live
+     * streams), whose generic paths would match every other one; null for other sites.
+     */
+    private static function videoId(string $url): ?string
+    {
+        $parts = parse_url(preg_match('~^[a-z][a-z0-9+.-]*://~i', $url) === 1 ? $url : 'https://'.$url) ?: [];
+        $host = strtolower($parts['host'] ?? '');
+        $urlPath = $parts['path'] ?? '';
+
+        if (preg_match(self::YOUTUBE_HOST, $host) === 1) {
+            parse_str($parts['query'] ?? '', $query);
+            $pattern = $host === 'youtu.be' ? '~^/([^/]+)/?$~' : '~^/(?:embed|shorts|live)/([^/]+)/?$~';
+            $id = trim(preg_match($pattern, $urlPath, $match) === 1 ? $match[1] : (is_string($query['v'] ?? null) ? $query['v'] : ''));
+
+            return preg_match(self::YOUTUBE_ID, $id) === 1 && ! in_array($id, ['videoseries', 'live_stream'], true) ? 'youtube:'.$id : '';
+        }
+
+        if (preg_match('~(?:^|\.)vimeo\.com$~', $host) === 1) {
+            return preg_match(self::VIMEO_PATH, $urlPath, $match) === 1 ? 'vimeo:'.$match[1] : '';
+        }
+
+        return null;
     }
 
     private function value(Field $field, mixed $value, string $path, ?string $set): mixed
@@ -376,19 +408,22 @@ final class PreviewEncoder
     }
 
     /**
-     * Records the embed URL and the video id, so the overlay can map players, thumbnails and
-     * watch links. The value stays: templates turn it into URLs.
+     * Records the YouTube or Vimeo video id, or the embed URL of other videos (files), so the
+     * overlay can map players, thumbnails and watch links. The value stays: templates turn it into URLs.
      */
     private function video(string $value, string $path): string
     {
-        $embedUrl = Modify::value($value)->modify('embed_url');
+        $url = trim($value);
+        $video = $url === '' ? '' : self::videoId($url);
 
-        if (is_string($embedUrl) && $embedUrl !== '') {
-            $this->fields[$path]['urls'] = [$embedUrl];
+        if ($video === null) {
+            $embedUrl = Modify::value($url)->modify('embed_url');
 
-            if (preg_match(self::VIDEO_ID, $embedUrl, $match) === 1) {
-                $this->fields[$path]['videos'] = [$match[1]];
+            if (is_string($embedUrl) && $embedUrl !== '') {
+                $this->fields[$path]['urls'] = [$embedUrl];
             }
+        } elseif ($video !== '') {
+            $this->fields[$path]['videos'] = [$video];
         }
 
         return $value;

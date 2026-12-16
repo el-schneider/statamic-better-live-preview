@@ -24,7 +24,7 @@ export interface FieldInfo {
     urls?: string[];
     /** Asset ids (`container::path`), for matching Glide URLs. */
     assets?: string[];
-    /** YouTube and Vimeo video ids, for matching players, thumbnails and watch links. */
+    /** `youtube:<id>` and `vimeo:<id>`, for matching players, thumbnails and watch links on those sites. */
     videos?: string[];
 }
 

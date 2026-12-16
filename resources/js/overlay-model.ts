@@ -1,5 +1,9 @@
 import type { FieldInfo, FieldMap, OverlayConfig, ParentMessage } from './types';
 
+const YOUTUBE_HOST = /(?:^|\.)(?:youtube\.com|youtube-nocookie\.com|youtu\.be|ytimg\.com)$/;
+const WATCH_HOST = /(?:^|\.)youtube(?:-nocookie)?\.com$/;
+const VIMEO_HOST = /(?:^|\.)vimeo\.com$/;
+
 /** InjectOverlay's colour pattern: the outline values end up in a stylesheet. */
 const COLOR =
     /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([0-9a-z.,%\s/+-]+\))$/i;
@@ -106,12 +110,13 @@ export function setFieldsOfKind(map: FieldMap, set: string, kind: 'media' | 'lin
  * Finds the fields whose assets, videos or linked items a URL points to. Matches direct URLs
  * by path, Glide cache URLs by the asset path inside them, Glide asset routes by their
  * base64url-encoded `container/path` segment, and players, thumbnails (`i.ytimg.com/vi/<id>/…`)
- * and watch links (`?v=<id>`) by the video id.
+ * and watch links (`?v=<id>`) on YouTube's and Vimeo's hosts by the video id.
  */
 export function createUrlMatcher(map: FieldMap, base: string): (url: string) => string[] {
     const byPath = new Map<string, string[]>();
     const assets: { field: string; path: string; id: string }[] = [];
-    const videos: { field: string; id: string }[] = [];
+    /** `youtube:<id>` and `vimeo:<id>` → fields. */
+    const videos = new Map<string, string[]>();
 
     for (const [field, info] of Object.entries(map.fields)) {
         for (const url of info.urls ?? []) {
@@ -122,7 +127,7 @@ export function createUrlMatcher(map: FieldMap, base: string): (url: string) => 
             const [container, ...rest] = id.split('::');
             assets.push({ field, path: '/' + rest.join('::'), id: `${container}/${rest.join('::')}` });
         }
-        for (const id of info.videos ?? []) videos.push({ field, id });
+        for (const video of info.videos ?? []) videos.set(video, [...(videos.get(video) ?? []), field]);
     }
 
     return (url) => {
@@ -130,23 +135,32 @@ export function createUrlMatcher(map: FieldMap, base: string): (url: string) => 
         if (path === null) return [];
 
         const fields = new Set(byPath.get(path) ?? []);
-        const parts = path.split('/');
-        const segments = parts.map(fromBase64Url);
+        const segments = path.split('/').map(fromBase64Url);
 
         for (const asset of assets) {
             if (fields.has(asset.field)) continue;
             if (containsPath(path, asset.path) || segments.includes(asset.id)) fields.add(asset.field);
         }
 
-        if (videos.length) {
-            const watched = new URL(url, base).searchParams.get('v');
-            for (const video of videos) {
-                if (parts.includes(video.id) || watched === video.id) fields.add(video.field);
+        if (videos.size) {
+            for (const video of videoIds(new URL(url, base))) {
+                for (const field of videos.get(video) ?? []) fields.add(field);
             }
         }
 
         return [...fields];
     };
+}
+
+/** Candidate ids of a YouTube or Vimeo URL: its path segments, and `?v=` on YouTube itself. */
+function videoIds(url: URL): string[] {
+    const provider = YOUTUBE_HOST.test(url.hostname) ? 'youtube' : VIMEO_HOST.test(url.hostname) ? 'vimeo' : null;
+    if (!provider) return [];
+
+    const ids = url.pathname.split('/');
+    if (WATCH_HOST.test(url.hostname)) ids.push(url.searchParams.get('v')?.trim() ?? '');
+
+    return ids.filter(Boolean).map((id) => `${provider}:${id}`);
 }
 
 /**

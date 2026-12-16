@@ -92,16 +92,40 @@ it('marks the prose items of lists and the prose cells of tables', function () {
     ])->and($html)->toContain('<li>42</li>')->toContain('<td>9000</td>');
 });
 
-it('records where a video renders and leaves its URL alone', function (string $url, string $embedUrl, array $videos) {
+it('leaves lists and tables in ignore_handles alone', function () {
+    config(['statamic.better-live-preview.ignore_handles' => ['features', 'pricing']]);
+
+    $html = livePreview(page([]), [...formValues(), 'features' => ['Site survey'], 'pricing' => [['cells' => ['Yes']]]])->getContent();
+
+    expect($html)->toContain('<li>Site survey</li>')->toContain('<td>Yes</td>');
+});
+
+it('records which video a field embeds and leaves its URL alone', function (string $url, array $info) {
     $html = livePreview(page([]), [...formValues(), 'video' => $url])->getContent();
 
-    expect($html)->toContain('<iframe src="'.$embedUrl.'">')
-        ->and(overlayConfig($html)['map']['fields']['video'])->toBe(['label' => 'Video', 'type' => 'video', 'urls' => [$embedUrl], ...$videos]);
+    preg_match('~<iframe src="([^"]*)">~', $html, $iframe);
+
+    expect($iframe[1] ?? '')->not->toMatch(HIDDEN_CHARACTERS)
+        ->and(overlayConfig($html)['map']['fields']['video'])->toBe(['label' => 'Video', 'type' => 'video', ...$info]);
 })->with([
-    'YouTube' => ['https://www.youtube.com/watch?v=aqz-KE-bpKQ', 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ', ['videos' => ['aqz-KE-bpKQ']]],
-    'youtu.be' => ['https://youtu.be/aqz-KE-bpKQ', 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ', ['videos' => ['aqz-KE-bpKQ']]],
-    'Vimeo' => ['https://vimeo.com/76979871', 'https://player.vimeo.com/video/76979871?dnt=1', ['videos' => ['76979871']]],
-    'file' => ['https://cdn.example.com/film.mp4', 'https://cdn.example.com/film.mp4', []],
+    'YouTube' => ['https://www.youtube.com/watch?v=aqz-KE-bpKQ', ['videos' => ['youtube:aqz-KE-bpKQ']]],
+    'v= after other parameters' => ['https://www.youtube.com/watch?feature=share&v=aqz-KE-bpKQ', ['videos' => ['youtube:aqz-KE-bpKQ']]],
+    'mobile, without scheme' => ['m.youtube.com/watch?v=aqz-KE-bpKQ', ['videos' => ['youtube:aqz-KE-bpKQ']]],
+    'embed' => ['https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?start=10', ['videos' => ['youtube:aqz-KE-bpKQ']]],
+    'Shorts' => ['https://www.youtube.com/shorts/aqz-KE-bpKQ', ['videos' => ['youtube:aqz-KE-bpKQ']]],
+    'live' => ['https://www.youtube.com/live/aqz-KE-bpKQ', ['videos' => ['youtube:aqz-KE-bpKQ']]],
+    'youtu.be' => ['https://youtu.be/aqz-KE-bpKQ?t=10', ['videos' => ['youtube:aqz-KE-bpKQ']]],
+    'playlist' => ['https://www.youtube.com/embed/videoseries?list=PL0123', []],
+    'live stream' => ['https://www.youtube.com/embed/live_stream?channel=UC0123', []],
+    'id typed halfway' => ['https://youtu.be/aqz', []],
+    'Vimeo' => ['https://vimeo.com/76979871', ['videos' => ['vimeo:76979871']]],
+    'Vimeo with www' => ['https://www.vimeo.com/76979871', ['videos' => ['vimeo:76979871']]],
+    'unlisted Vimeo' => ['https://vimeo.com/76979871/a1b2c3d4e5', ['videos' => ['vimeo:76979871']]],
+    'Vimeo channel' => ['https://vimeo.com/channels/staffpicks/76979871', ['videos' => ['vimeo:76979871']]],
+    'Vimeo player' => ['https://player.vimeo.com/video/76979871', ['videos' => ['vimeo:76979871']]],
+    'Vimeo page without a video' => ['https://vimeo.com/channels/staffpicks', []],
+    'file' => ['https://cdn.example.com/film.mp4', ['urls' => ['https://cdn.example.com/film.mp4']]],
+    'whitespace' => ['   ', []],
 ]);
 
 it('marks new entries, which have no id yet', function () {

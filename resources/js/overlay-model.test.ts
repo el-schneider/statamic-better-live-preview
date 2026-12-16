@@ -113,17 +113,13 @@ describe('createUrlMatcher', () => {
         expect(matchLink('mailto:hi@site.test')).toEqual(['mail']);
     });
 
-    it('matches players, thumbnails and watch links by the video id', () => {
+    it('matches players, thumbnails and watch links by the video id, on its provider’s hosts only', () => {
         const videos: FieldMap = {
             ref: 'entry::1',
             fields: {
-                video: {
-                    label: 'Video',
-                    type: 'video',
-                    urls: ['https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ'],
-                    videos: ['aqz-KE-bpKQ'],
-                },
-                film: { label: 'Film', type: 'video', urls: ['/media/film.mp4'] },
+                video: { label: 'Video', type: 'video', videos: ['youtube:aqz-KE-bpKQ'] },
+                film: { label: 'Film', type: 'video', videos: ['vimeo:76979871'] },
+                file: { label: 'File', type: 'video', urls: ['/media/film.mp4'] },
             },
             sets: {},
         };
@@ -132,10 +128,39 @@ describe('createUrlMatcher', () => {
         expect(matchVideo('https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?start=10')).toEqual(['video']);
         expect(matchVideo('https://www.youtube.com/embed/aqz-KE-bpKQ?autoplay=1')).toEqual(['video']);
         expect(matchVideo('https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg')).toEqual(['video']);
-        expect(matchVideo('https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=10')).toEqual(['video']);
-        expect(matchVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toEqual([]);
-        expect(matchVideo('https://i.ytimg.com/vi/aqz-KE-bpKQ2/hqdefault.jpg')).toEqual([]);
-        expect(matchVideo('https://site.test/media/film.mp4')).toEqual(['film']);
+        expect(matchVideo('https://m.youtube.com/watch?feature=share&v=aqz-KE-bpKQ')).toEqual(['video']);
+        expect(matchVideo('https://youtu.be/aqz-KE-bpKQ')).toEqual(['video']);
+        expect(matchVideo('https://player.vimeo.com/video/76979871?dnt=1')).toEqual(['film']);
+        expect(matchVideo('https://vimeo.com/76979871')).toEqual(['film']);
+        expect(matchVideo('https://site.test/media/film.mp4')).toEqual(['file']);
+    });
+
+    it('matches no video in other sites’ URLs, other ids or the other provider', () => {
+        const videos: FieldMap = {
+            ref: 'entry::1',
+            fields: {
+                video: { label: 'Video', type: 'video', videos: ['youtube:aqz-KE-bpKQ'] },
+                film: { label: 'Film', type: 'video', videos: ['vimeo:76979871'] },
+            },
+            sets: {},
+        };
+        const matchVideo = createUrlMatcher(videos, 'https://site.test/page');
+
+        for (const url of [
+            '/logo.png?v=aqz-KE-bpKQ',
+            '/logo.png?v=76979871',
+            '/orders/76979871',
+            'https://maps.example.com/embed/76979871',
+            'https://maps.example.com/embed/aqz-KE-bpKQ',
+            'https://notyoutube.com/embed/aqz-KE-bpKQ',
+            'https://i.ytimg.com/vi/aqz-KE-bpKQ2/hqdefault.jpg',
+            'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'https://i.ytimg.com/vi/76979871/hqdefault.jpg',
+            'https://vimeo.com/aqz-KE-bpKQ',
+            'https://vimeo.com/search?v=aqz-KE-bpKQ',
+        ]) {
+            expect(matchVideo(url), url).toEqual([]);
+        }
     });
 });
 
