@@ -6,6 +6,7 @@ use ElSchneider\BetterLivePreview\LivePreview;
 use ElSchneider\BetterLivePreview\PreviewEncoder;
 use ElSchneider\BetterLivePreview\ServiceProvider;
 use ElSchneider\BetterLivePreview\Stega;
+use ElSchneider\BetterLivePreview\Tags\BetterLivePreview as BetterLivePreviewTag;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
@@ -122,14 +123,20 @@ it('marks taxonomy terms', function () {
         ->and(hiddenPaths($html))->toMatchArray(['Latest news' => 'title', 'What happened.' => 'description']);
 });
 
-it('adds the field attribute that the tag names in Live Preview', function () {
+it('adds the field attribute that the tag and its aliases name in Live Preview', function () {
     expect(livePreview(page([]), formValues())->getContent())
-        ->toContain('<figure class="video" data-better-live-preview-field="video"></figure>');
+        ->toContain('<figure class="video" data-better-live-preview-field="video"></figure><i data-better-live-preview-field="video"></i><b data-better-live-preview-field="video"></b>');
+});
+
+it('leaves a tag alias to the site or addon that registered it first', function () {
+    app('statamic.extensions')[Statamic\Tags\Tags::class]['editable'] = Statamic\Tags\Dump::class;
+
+    expect(BetterLivePreviewTag::aliases())->toBe(['blp']);
 });
 
 it('escapes the field attribute, and Blade checks for Live Preview when the view renders', function () {
     // Blade directives need a space before them.
-    $blade = "<img @betterLivePreviewField('a<b>&c')>";
+    $blade = "<img @blp('a<b>&c')>";
 
     expect(LivePreview::fieldAttribute('a<b>&c'))->toBe('')
         ->and(Blade::render($blade))->toBe('<img >');
@@ -155,7 +162,7 @@ it('changes nothing outside Live Preview', function () {
         ->assertSee('Hello there')
         ->assertDontSee('better-live-preview-config')
         ->assertDontSee("\u{200B}", false)
-        ->assertSee('<figure class="video"></figure>', false);
+        ->assertSee('<figure class="video"></figure><i></i><b></b>', false);
 });
 
 it('strips the payloads from responses that get no overlay', function () {

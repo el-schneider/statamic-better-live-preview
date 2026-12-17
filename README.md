@@ -31,13 +31,13 @@ That's it. Open any entry or term and start Live Preview.
 Fields that render no text of their own, or images and links whose URL the addon can't match, map once you name their field:
 
 ```antlers
-<ul class="team"{{ better_live_preview:field handle="members" }}>{{ members }}<li>…</li>{{ /members }}</ul>
+<ul class="team"{{ blp:members }}>{{ members }}<li>…</li>{{ /members }}</ul>
 ```
 
-The tag outputs ` data-better-live-preview-field="members"` during Live Preview and nothing anywhere else. Blade has the same as a directive:
+The tag outputs ` data-better-live-preview-field="members"` during Live Preview and nothing anywhere else. `{{ editable:members }}` and `{{ better_live_preview:members }}` do the same; `blp` and `editable` stay with any tag of that name your site or another addon already has. For a handle computed in the template: `{{ blp :handle="…" }}`. Blade has the same as a directive:
 
 ```blade
-<ul class="team" @betterLivePreviewField('members')>
+<ul class="team" @blp('members')>
 ```
 
 The literal attribute works too, and it is how [headless](#headless) frontends do it:
@@ -48,7 +48,7 @@ The literal attribute works too, and it is how [headless](#headless) frontends d
 </div>
 ```
 
-Inside a set, a handle names that set's field: `handle="image"` in a page builder block selects the block's image. Without such a field in the innermost set, the handle names a top-level field. A full path, with the row id for each set, always works, also in a set that renders no text of its own: `handle="page_builder.{id}.members"` inside a `{{ page_builder }}` loop. The overlay warns in the browser console about names that match no field. Markers inside the element still win: clicking a quote's text selects its text field, and clicking around it selects the attribute's field.
+Inside a set, a handle names that set's field: `{{ blp:image }}` in a page builder block selects the block's image. Without such a field in the innermost set, the handle names a top-level field. A full path, with the row id for each set, always works, also in a set that renders no text of its own: `{{ blp :handle="'page_builder.' + id + '.members'" }}` inside a `{{ page_builder }}` loop. The overlay warns in the browser console about names that match no field. Markers inside the element still win: clicking a quote's text selects its text field, and clicking around it selects the attribute's field.
 
 ## Configuration
 
