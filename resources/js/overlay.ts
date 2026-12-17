@@ -6,7 +6,7 @@
  * Headless frontends start it through the npm package instead. Their framework owns the DOM
  * and hydrates against it, so the overlay leaves the payloads in place and reads around them.
  */
-import { breadcrumb, createUrlMatcher, isParentMessage, parseConfig, setFieldsOfKind } from './overlay-model';
+import { breadcrumb, createUrlMatcher, isParentMessage, parseConfig } from './overlay-model';
 import { decode, mayHavePayload } from './stega';
 import type { Body, FrameMessage, OverlayConfig } from './types';
 
@@ -14,7 +14,6 @@ const SOURCE = 'statamic-better-live-preview';
 const HOVER_ATTRIBUTE = 'data-better-live-preview-hover';
 const LABELLED_ATTRIBUTES = new Set(['alt', 'title', 'aria-label', 'placeholder']);
 const LANDMARKS = new Set(['HTML', 'BODY', 'MAIN', 'HEADER', 'FOOTER', 'NAV', 'ASIDE']);
-const MEDIA = 'img, picture, video, svg, figure, canvas, iframe';
 const URL_ELEMENTS = 'a[href], img, source, video';
 const CONFIG = 'script[type="application/json"]#better-live-preview-config';
 const URL_ATTRIBUTES = new Set(['href', 'src', 'srcset', 'poster']);
@@ -240,13 +239,7 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
                 add(path, regionOf.get(path) ?? element);
             }
 
-            for (const path of regions.get(element) ?? []) {
-                if (Object.hasOwn(map.sets, path) && !targets.length) {
-                    const field = fieldByKind(start, element, path);
-                    if (field) add(field.path, field.element);
-                }
-                add(path, element);
-            }
+            for (const path of regions.get(element) ?? []) add(path, element);
         }
 
         return targets;
@@ -268,27 +261,6 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
                 return set && regionOf.get(set)?.contains(element);
             }) ?? paths[0]
         );
-    }
-
-    /** Unmarked images and links inside a set go to the set's assets or link fields, in document order. */
-    function fieldByKind(start: Element, region: Element, set: string): Target | null {
-        for (const kind of ['media', 'link'] as const) {
-            const selector = kind === 'media' ? MEDIA : 'a[href]';
-            const element = start.closest(selector);
-            if (!element || !region.contains(element)) continue;
-
-            const fields = setFieldsOfKind(map, set, kind);
-            if (!fields.length) continue;
-
-            const unmarked = [...region.querySelectorAll(selector)].filter(
-                (candidate) => !pathsOf(candidate).length && !candidate.parentElement?.closest(selector),
-            );
-            const index = Math.max(0, unmarked.indexOf(element.parentElement?.closest(selector) ?? element));
-
-            return { path: fields[Math.min(index, fields.length - 1)], element };
-        }
-
-        return null;
     }
 
     function elementsFor(path: string): Element[] {
