@@ -2,7 +2,7 @@
 
 > Click anything in Statamic's Live Preview to jump to its field in the Control Panel, and back.
 
-Text, images and links work with your templates as they are. The addon hides each text field's path in the text itself and matches images and links by their exact URL. Everything else (a video embed, a grid of related entries, a toggle that changes a layout) becomes clickable with one attribute where you want it. The addon never guesses a field, and nothing changes outside Live Preview.
+Text, images and links work with your templates as they are. The addon hides each text field's path in the text itself and matches images and links by their exact URL. Everything else (a grid of related entries, a toggle that changes a layout, a video player) becomes clickable with one attribute where you want it. The addon never guesses a field, and nothing changes outside Live Preview.
 
 ![Click a heading in Live Preview to focus its field in the Control Panel.](docs/demo.gif)
 
@@ -18,7 +18,7 @@ That's it. Open any entry or term and start Live Preview.
 
 - **Click to field**: hover any text, image or block to see its blueprint path (`Page builder › Hero › Heading`), and click to switch tabs, expand the set, scroll to the field and focus it.
 - **No template changes for text, images and links**: text, Markdown, Bard, table cells and list items carry their field path. Images (including Glide URLs) and links to entries and terms map by their exact URL. Anything else in a set selects the set. Hold Alt (⌥) to select the set instead of the field.
-- **One attribute for everything else**: [mark any element](#making-other-elements-clickable) with its field handle, for fields that render no text, such as videos, toggles or related entries.
+- **One attribute for everything else**: [mark any element](#making-other-elements-clickable) with its field handle, for fields that render no text, such as related entries, toggles or videos.
 - **Show in preview**: hover a field in the form to outline it in the preview, or use **Show in preview** on any field or set the preview renders to scroll the preview to it. Works in the pop-out window too.
 - **Follow focus**: optional toolbar toggle that scrolls the preview to whichever field you are editing.
 - **Inspect switch**: turn click-to-edit on or off from the Live Preview toolbar, remembered per browser.
@@ -31,13 +31,13 @@ That's it. Open any entry or term and start Live Preview.
 Fields that render no text of their own, or images and links whose URL the addon can't match, map once you name their field:
 
 ```antlers
-<div class="video"{{ better_live_preview:field handle="video" }}><iframe src="{{ video | embed_url }}"></iframe></div>
+<ul class="team"{{ better_live_preview:field handle="members" }}>{{ members }}<li>…</li>{{ /members }}</ul>
 ```
 
-The tag outputs ` data-better-live-preview-field="video"` during Live Preview and nothing anywhere else. Blade has the same as a directive:
+The tag outputs ` data-better-live-preview-field="members"` during Live Preview and nothing anywhere else. Blade has the same as a directive:
 
 ```blade
-<div class="video" @betterLivePreviewField('video')>
+<ul class="team" @betterLivePreviewField('members')>
 ```
 
 The literal attribute works too, and it is how [headless](#headless) frontends do it:
@@ -149,6 +149,7 @@ const layout = stegaClean(entry.layout); // also cleans arrays and plain objects
 
 - Images and links whose URL doesn't match a field select their set. So does other content in a set without a marker or the field attribute.
 - Content that renders outside any set and carries no marker, such as related entries' titles, selects nothing until it has the field attribute.
+- Embedded players from another site (YouTube, Vimeo) take every click inside them, so the page never sees it. The field attribute still makes **Show in preview** outline the player. On a wrapper with a caption or padding, clicks there select the field.
 - Table cells and list items that templates compare as data (`yes`/`no`, `✓`) carry a marker like other text; add their fields to `ignore_handles`.
 
 ## Requirements
