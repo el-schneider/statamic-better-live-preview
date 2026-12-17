@@ -2,9 +2,12 @@
 
 declare(strict_types=1);
 
+use ElSchneider\BetterLivePreview\LivePreview;
 use ElSchneider\BetterLivePreview\PreviewEncoder;
 use ElSchneider\BetterLivePreview\ServiceProvider;
 use ElSchneider\BetterLivePreview\Stega;
+use ElSchneider\BetterLivePreview\Tags\BetterLivePreview as BetterLivePreviewTag;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Vite;
@@ -56,6 +59,7 @@ it('adds the overlay and a field map with labels, sets and link targets', functi
     expect($html)->toContain('<script type="module">')
         ->and($map['ref'])->toBe('entry::home-id')
         ->and($map['fields']['related']['urls'])->toBe(['/about'])
+        ->and($map['fields']['width'])->toBe(['label' => 'Width', 'type' => 'select'])
         ->and($map['fields']['page_builder.hero-1.heading'])->toBe(['label' => 'Heading', 'type' => 'text', 'set' => 'page_builder.hero-1'])
         ->and($map['sets']['page_builder.faq-1.items.q-1'])->toMatchArray(['parent' => 'page_builder.faq-1.items', 'set' => 'page_builder.faq-1'])
         ->and($map['sets']['body.callout-1'])->toMatchArray(['label' => 'Callout', 'type' => 'callout', 'parent' => 'body']);
@@ -119,6 +123,31 @@ it('marks taxonomy terms', function () {
         ->and(hiddenPaths($html))->toMatchArray(['Latest news' => 'title', 'What happened.' => 'description']);
 });
 
+it('adds the field attribute that the tag and its aliases name in Live Preview', function () {
+    expect(livePreview(page([]), formValues())->getContent())
+        ->toContain('<figure class="video" data-better-live-preview-field="video"></figure><i data-better-live-preview-field="video"></i><b data-better-live-preview-field="video"></b>');
+});
+
+it('leaves a tag alias to the site or addon that registered it first', function () {
+    app('statamic.extensions')[Statamic\Tags\Tags::class]['editable'] = Statamic\Tags\Dump::class;
+
+    expect(BetterLivePreviewTag::aliases())->toBe(['blp']);
+});
+
+it('escapes the field attribute, and Blade checks for Live Preview when the view renders', function () {
+    // Blade directives need a space before them.
+    $blade = "<img @blp('a<b>&c')>";
+
+    expect(LivePreview::fieldAttribute('a<b>&c'))->toBe('')
+        ->and(Blade::render($blade))->toBe('<img >');
+
+    request()->attributes->set(LivePreview::ATTRIBUTE, ['item' => null, 'fields' => []]);
+
+    // Blade::render() compiles the same string to the same cached view.
+    expect(LivePreview::fieldAttribute('a<b>&c'))->toBe(' data-better-live-preview-field="a&lt;b&gt;&amp;c"')
+        ->and(Blade::render($blade))->toBe('<img  data-better-live-preview-field="a&lt;b&gt;&amp;c">');
+});
+
 it('passes the CSP nonce to the overlay script', function () {
     Vite::useCspNonce('n0nce');
 
@@ -132,7 +161,8 @@ it('changes nothing outside Live Preview', function () {
         ->assertOk()
         ->assertSee('Hello there')
         ->assertDontSee('better-live-preview-config')
-        ->assertDontSee("\u{200B}", false);
+        ->assertDontSee("\u{200B}", false)
+        ->assertSee('<figure class="video"></figure><i></i><b></b>', false);
 });
 
 it('strips the payloads from responses that get no overlay', function () {
@@ -145,7 +175,7 @@ it('strips the payloads from responses that get no overlay', function () {
 it('changes nothing when the editor switches it off in the toolbar', function () {
     $html = livePreview(page([]), formValues(), ['better_live_preview' => false])->getContent();
 
-    expect($html)->not->toMatch(HIDDEN_CHARACTERS)->not->toContain('better-live-preview-config');
+    expect($html)->not->toMatch(HIDDEN_CHARACTERS)->not->toContain('better-live-preview-config')->not->toContain('data-better-live-preview-field');
 });
 
 it('changes nothing when disabled in the config', function () {

@@ -13,7 +13,11 @@ declare global {
 
     const Statamic: {
         booting(callback: () => void): void;
-        $config: { get(key: 'cpUrl'): string };
+        $config: {
+            get(key: 'cpUrl'): string;
+            /** Provided by the addon's ServiceProvider. */
+            get(key: 'betterLivePreview'): { fieldtypes: string[] };
+        };
         $components: { register(name: string, component: unknown): void };
         $fieldActions: { add(binding: string, action: object): void };
         $events: {

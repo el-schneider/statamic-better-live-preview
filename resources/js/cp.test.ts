@@ -15,6 +15,7 @@ beforeAll(async () => {
     vi.stubGlobal('__', (key: string) => key);
     vi.stubGlobal('Statamic', {
         booting: (callback: () => void) => (boot = callback),
+        $config: { get: () => ({ fieldtypes: ['text', 'toggle', 'video', 'acme_rating'] }) },
         $components: { register: () => {} },
         $events: { $on: () => {} },
         $fieldActions: { add: (binding: string) => fieldActions.push(binding) },
@@ -23,6 +24,8 @@ beforeAll(async () => {
     boot();
 });
 
-it('offers Show in preview on the fieldtypes the preview maps', () => {
-    expect(fieldActions).toEqual(expect.arrayContaining(['list-fieldtype', 'table-fieldtype']));
+it('offers Show in preview on every fieldtype, since the field attribute can map any of them', () => {
+    expect(fieldActions).toEqual(
+        expect.arrayContaining(['text-fieldtype', 'toggle-fieldtype', 'video-fieldtype', 'acme_rating-fieldtype']),
+    );
 });

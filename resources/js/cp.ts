@@ -360,24 +360,6 @@ document.addEventListener('focusin', (event) => preview.follow && highlight(even
 
 // --- Show in preview -----------------------------------------------------------------------
 
-/** Field types whose values the preview can show; others map to their set at best. */
-const MAPPED_FIELDTYPES = [
-    'text',
-    'textarea',
-    'markdown',
-    'bard',
-    'assets',
-    'entries',
-    'terms',
-    'users',
-    'link',
-    'replicator',
-    'grid',
-    'group',
-    'list',
-    'table',
-];
-
 /** What the current preview renders, as publish form paths and row ids. */
 function remember(container: PublishContainer, paths: string[]): void {
     forgetPreview();
@@ -433,7 +415,10 @@ function registerFieldActions(): void {
         run: (payload: never) => reveal(rowPath(payload)),
     };
 
-    for (const type of MAPPED_FIELDTYPES) Statamic.$fieldActions.add(`${type}-fieldtype`, field);
+    // Core looks actions up by fieldtype; any of them can render or carry the field attribute.
+    for (const type of Statamic.$config.get('betterLivePreview').fieldtypes) {
+        Statamic.$fieldActions.add(`${type}-fieldtype`, field);
+    }
     Statamic.$fieldActions.add('replicator-fieldtype-set', set);
 }
 

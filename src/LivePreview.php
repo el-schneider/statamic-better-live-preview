@@ -50,6 +50,12 @@ final class LivePreview extends CoreLivePreview
         return [$item, $fields];
     }
 
+    /** The field attribute, with a leading space, while this request previews an encoded item; nothing otherwise. */
+    public static function fieldAttribute(string $handle): string
+    {
+        return request()->attributes->has(self::ATTRIBUTE) ? ' data-better-live-preview-field="'.e($handle).'"' : '';
+    }
+
     public function item(Token $token): mixed
     {
         $request = request();

@@ -6,9 +6,15 @@ namespace ElSchneider\BetterLivePreview;
 
 use ElSchneider\BetterLivePreview\Http\Middleware\EncodeLivePreview;
 use ElSchneider\BetterLivePreview\Http\Middleware\InjectOverlay;
+use ElSchneider\BetterLivePreview\Tags\BetterLivePreview as BetterLivePreviewTag;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Blade;
 use Statamic\CP\LivePreview as CoreLivePreview;
+use Statamic\Fields\FieldtypeRepository;
 use Statamic\Providers\AddonServiceProvider;
+use Statamic\Statamic;
+
+use function array_key_exists;
 
 final class ServiceProvider extends AddonServiceProvider
 {
@@ -47,6 +53,17 @@ final class ServiceProvider extends AddonServiceProvider
 
         // Also while disabled: routes that name the alias must still resolve.
         $this->app->make(Router::class)->aliasMiddleware(EncodeLivePreview::ALIAS, EncodeLivePreview::class);
+
+        // Compiled views are shared between requests: the check runs when the view renders. Like the tag's
+        // aliases, the short names only when no one took them.
+        foreach (['betterLivePreview', ...BetterLivePreviewTag::ALIASES] as $name) {
+            if (! array_key_exists($name, Blade::getCustomDirectives())) {
+                Blade::directive($name, fn (string $handle) => '<?php echo \\'.LivePreview::class.'::fieldAttribute('.$handle.'); ?>');
+            }
+        }
+
+        // Show in preview for every fieldtype, addons' included; read per request, after all of them registered.
+        Statamic::provideToScript(['betterLivePreview' => fn () => ['fieldtypes' => app(FieldtypeRepository::class)->handles()->values()->all()]]);
 
         if (! config('statamic.better-live-preview.enabled', true)) {
             return;

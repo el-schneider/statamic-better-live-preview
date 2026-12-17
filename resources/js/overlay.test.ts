@@ -228,6 +228,114 @@ describe('unmarked images and links in a set', () => {
         expect(clickOn('#own')).toMatchObject({ type: 'select', path: 'blocks.a.image' });
         expect(clickOn('#about')).toMatchObject({ type: 'select', path: 'blocks.a.link' });
     });
+
+    it('take the region of a set whose marks sit in its section’s header, which is no landmark', () => {
+        document.body.innerHTML = `<header><p>Site</p></header><section><header><h2>Card${hidden('blocks.a.title')}</h2><p>Text${hidden('blocks.a.text')}</p></header><ul><li id="member">Member</li></ul></section>`;
+        stop = start(sets);
+        fromCp({ type: 'init', inspect: true });
+
+        expect(clickOn('#member')).toMatchObject({ type: 'select', path: 'blocks.a' });
+        expect(clickOn('body > header p')).toBeUndefined();
+    });
+});
+
+describe('field attribute', () => {
+    const field = (type: string, set?: string) => ({ label: type, type, ...(set && { set }) });
+    const attributes: OverlayConfig = {
+        ...config,
+        map: {
+            ref: 'entry::1',
+            fields: {
+                title: field('text'),
+                video: field('video'),
+                blocks: field('replicator'),
+                'blocks.a.heading': field('text', 'blocks.a'),
+                'blocks.a.quotes': field('entries', 'blocks.a'),
+                'blocks.a.items': field('replicator', 'blocks.a'),
+                'blocks.a.items.b.caption': field('text', 'blocks.a.items.b'),
+                'blocks.a.items.b.toggle': field('toggle', 'blocks.a.items.b'),
+            },
+            sets: {
+                'blocks.a': { label: 'Quotes', type: 'quotes', parent: 'blocks' },
+                'blocks.a.items.b': { label: 'Item', type: 'item', parent: 'blocks.a.items', set: 'blocks.a' },
+            },
+        },
+    };
+    const attribute = (id: string, value: string, content = '') =>
+        `<div id="${id}" data-better-live-preview-field="${value}">${content}</div>`;
+    const clickOn = (selector: string, altKey = false) => {
+        posted = [];
+        document
+            .querySelector(selector)!
+            .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey }));
+        return (posted.at(-1) as { path?: string } | undefined)?.path;
+    };
+
+    let warn: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        document.body.innerHTML = [
+            `<h1>Title${hidden('title')}</h1>`,
+            attribute('video', 'video', '<span>Player</span>'),
+            '<section>',
+            `<h2>Heading${hidden('blocks.a.heading')}</h2>`,
+            attribute('quotes', 'quotes', `<p id="inner">Quote${hidden('blocks.a.heading')}</p>`),
+            attribute('full', 'blocks.a.quotes'),
+            attribute('typo', 'qoutes'),
+            `<div id="b"><p>Caption${hidden('blocks.a.items.b.caption')}</p>${attribute('toggle', 'toggle')}${attribute('set', 'blocks.a.items.b')}</div>`,
+            '</section>',
+        ].join('');
+        stop = start(attributes);
+        fromCp({ type: 'init', inspect: true });
+    });
+
+    it('resolves a handle inside the innermost set around the element', () => {
+        expect(clickOn('#quotes')).toBe('blocks.a.quotes');
+        expect(clickOn('#toggle')).toBe('blocks.a.items.b.toggle');
+    });
+
+    it('falls back to top-level handles and takes full field and set paths as they are', () => {
+        expect(clickOn('#video')).toBe('video');
+        expect(clickOn('#full')).toBe('blocks.a.quotes');
+        expect(clickOn('#set')).toBe('blocks.a.items.b');
+
+        // A set without that handle; the top-level field inside it takes the set's region away.
+        document.querySelector('#b')!.insertAdjacentHTML('beforeend', attribute('title-in-set', 'title'));
+        stop();
+        stop = start(attributes);
+        fromCp({ type: 'init', inspect: true });
+        expect(clickOn('#title-in-set')).toBe('title');
+    });
+
+    it('lets inner markers win, and Alt select the set around', () => {
+        expect(clickOn('#inner')).toBe('blocks.a.heading');
+        expect(clickOn('#quotes', true)).toBe('blocks.a');
+        expect(clickOn('#toggle', true)).toBe('blocks.a.items.b');
+    });
+
+    it('ignores unknown values and warns about each once', async () => {
+        document.querySelector('section')!.append(Object.assign(document.createElement('div'), { id: 'again' }));
+        document.querySelector('#again')!.setAttribute('data-better-live-preview-field', 'qoutes');
+        await new Promise((resolve) => setTimeout(resolve, 150));
+
+        expect(clickOn('#typo')).toBe('blocks.a');
+        expect(clickOn('#again')).toBe('blocks.a');
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toContain('"qoutes"');
+    });
+
+    it('reports the paths, and outlines the element when the CP highlights its field', () => {
+        expect(posted.at(-1)).toMatchObject({
+            type: 'ready',
+            paths: expect.arrayContaining(['video', 'blocks.a.quotes', 'blocks.a.items.b.toggle']),
+        });
+
+        const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {});
+        fromCp({ type: 'highlight', path: 'blocks.a.items.b.toggle', reveal: true });
+
+        expect(scrolled.mock.contexts).toEqual([document.querySelector('#toggle')]);
+    });
 });
 
 describe('stop', () => {
