@@ -2,6 +2,23 @@
 
 All notable changes to `statamic-better-live-preview` will be documented in this file.
 
+## v0.3.0 - 2026-12-17
+
+### Added
+
+- Make any element clickable in Live Preview with one attribute: `{{ blp:members }}` in Antlers, `@blp('members')` in Blade, or `data-better-live-preview-field="members"` in headless frontends. Use it for fields that render no text, such as related entries, toggles or videos. The tag outputs nothing outside Live Preview. `{{ editable:members }}` and `{{ better_live_preview:members }}` work too.
+- Table cells and list items map to their table and list fields.
+- **Show in preview** works on every fieldtype the preview renders, including fieldtypes from other addons.
+
+### Changed
+
+- Images and links whose URL matches no field select their set. Before, they were assigned to one of the set's image or link fields by their position.
+
+### Fixed
+
+- Markers no longer change the rendered page in Live Preview: Markdown that ends in HTML, a table, a code block or a custom container no longer gets an empty paragraph or row, text ending in a line break no longer gets an extra `<br>`, and bold text at the end of a value no longer shows its asterisks.
+- Sets whose text sits in a `<header>` or `<footer>` inside their section are clickable again.
+
 ## Unreleased
 
 ## [v0.2.0](https://github.com/el-schneider/statamic-better-live-preview/compare/v0.1.1...v0.2.0) - 2026-12-14
