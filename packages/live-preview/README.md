@@ -14,4 +14,4 @@ import { enableLivePreview } from '@el-schneider/statamic-better-live-preview';
 const stop = enableLivePreview({ cpOrigin: 'https://cms.example.com' });
 ```
 
-Setup, options and framework examples: https://github.com/el-schneider/statamic-better-live-preview#headless
+Setup, options and framework examples: https://github.com/el-schneider/statamic-better-live-preview/blob/main/docs/headless.md
