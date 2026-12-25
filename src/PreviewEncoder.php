@@ -168,6 +168,17 @@ final class PreviewEncoder
         return false;
     }
 
+    /**
+     * Bard's `remove_empty_nodes` drops these before the preview gets the value, so positions
+     * don't count them; blockAt() in resources/js/bard.ts skips the same nodes.
+     *
+     * @param  array<mixed>  $node
+     */
+    private static function isEmptyTextblock(array $node): bool
+    {
+        return in_array($node['type'] ?? null, ['heading', 'paragraph'], true) && ($node['content'] ?? []) === [];
+    }
+
     private function value(Field $field, mixed $value, string $path, ?string $set): mixed
     {
         $fieldtype = $field->fieldtype();
@@ -271,22 +282,31 @@ final class PreviewEncoder
             $nodes[$index]['attrs']['values'] = $this->group($fieldtype->fields($type), $node['attrs']['values'], $rowPath.'.', $rowPath);
         }
 
-        return $this->isIgnored($field) ? $nodes : $this->appendToTextblocks($nodes, $this->hidden($path));
+        return $this->isIgnored($field) ? $nodes : $this->appendToTextblocks($nodes, $path);
     }
 
     /**
      * Adds the payload to the last text node of every block but code, so each paragraph,
-     * heading and list item maps to the field on its own.
+     * heading and list item maps to its place in the field: the child positions from the
+     * document down to the block. Inline Bard has text at its root and no position.
      *
      * @param  array<int, mixed>  $nodes
+     * @param  list<int>  $at
      * @return array<int, mixed>
      */
-    private function appendToTextblocks(array $nodes, string $hidden): array
+    private function appendToTextblocks(array $nodes, string $path, array $at = []): array
     {
         $last = null;
+        $position = 0;
 
         foreach ($nodes as $index => $node) {
-            if (! is_array($node) || in_array($node['type'] ?? null, ['set', 'codeBlock'], true)) {
+            if (! is_array($node) || self::isEmptyTextblock($node)) {
+                continue;
+            }
+
+            $childAt = [...$at, $position++];
+
+            if (in_array($node['type'] ?? null, ['set', 'codeBlock'], true)) {
                 continue;
             }
 
@@ -299,12 +319,12 @@ final class PreviewEncoder
             }
 
             if (is_array($node['content'] ?? null)) {
-                $nodes[$index]['content'] = $this->appendToTextblocks($node['content'], $hidden);
+                $nodes[$index]['content'] = $this->appendToTextblocks($node['content'], $path, $childAt);
             }
         }
 
         if ($last !== null) {
-            $nodes[$last]['text'] = self::insert($nodes[$last]['text'], $hidden, self::SPACE);
+            $nodes[$last]['text'] = self::insert($nodes[$last]['text'], $this->hidden($path, $at), self::SPACE);
         }
 
         return $nodes;
@@ -437,11 +457,13 @@ final class PreviewEncoder
     }
 
     /**
-     * Only the path: the field map names the item, and every character counts against
-     * modifiers like `length` and `safe_truncate`.
+     * Only the path and a Bard block's position: the field map names the item, and every
+     * character counts against modifiers like `length` and `safe_truncate`.
+     *
+     * @param  list<int>  $at
      */
-    private function hidden(string $path): string
+    private function hidden(string $path, array $at = []): string
     {
-        return Stega::encode(['path' => $path]);
+        return Stega::encode($at === [] ? ['path' => $path] : ['path' => $path, 'at' => $at]);
     }
 }

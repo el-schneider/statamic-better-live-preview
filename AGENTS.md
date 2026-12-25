@@ -25,5 +25,6 @@
 - Core reads field actions in a computed without tracking `$fieldActions` itself. Register them in `booting`; their `visible` callbacks read the reactive `store.ts`, which is what makes them appear once a preview reports its paths.
 - Sites animate `style` and `class` attributes on every frame. The overlay's MutationObserver watches only payload and URL attributes and rescans after the page settles; Measure with a pointer sweep and long-task observer before changing the hit-testing path.
 - Bard sets don't register with `Statamic.$reveal`; `cp.ts` opens collapsed ones through their header button.
+- Bard markers carry the block's position. `PreviewEncoder` and `bard.ts` must count alike: both skip empty paragraphs and headings, which `remove_empty_nodes` drops before the preview gets the value.
 - Replicator and grid rows carry `_id` in the publish form and `id` when processed; Bard sets `attrs.id` in both. Preview paths use these ids, so they survive reordering.
 - In tests the Stache keeps a substituted Live Preview item for the rest of the test; separate requests in production start fresh.

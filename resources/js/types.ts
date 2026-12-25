@@ -37,6 +37,13 @@ export interface SetInfo {
 }
 
 /**
+ * Where a text block sits in its Bard field: the child positions from the document down to the
+ * block, `[7]` for a paragraph or `[7, 2, 0]` for one in a list item. Empty paragraphs and
+ * headings don't count.
+ */
+export type BlockPosition = number[];
+
+/**
  * The Live Preview frame and the CP talk over postMessage with this protocol. The CP only
  * accepts messages from the Live Preview iframe's window and origin; the overlay only from
  * its parent, answering to the origin that sent `init`.
@@ -54,7 +61,7 @@ interface Envelope {
 export type FrameMessage = Envelope &
     (
         | { type: 'ready'; ref: string; paths: string[]; needsConfig?: boolean }
-        | { type: 'select'; ref: string; path: string }
+        | { type: 'select'; ref: string; path: string; at?: BlockPosition }
     );
 
 /** CP → preview overlay. */

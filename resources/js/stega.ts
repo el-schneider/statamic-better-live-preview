@@ -3,12 +3,16 @@
  * vercelStegaEncode): four U+200B, then each UTF-8 byte of a JSON value as four base-4
  * digits written with the characters below.
  */
+import type { BlockPosition } from './types';
+
 const DIGITS = ['\u200B', '\u200C', '\u200D', '\uFEFF'];
 const PREFIX = '\u200B\u200B\u200B\u200B';
 const RUN = /(?:\u200B|\u200C|\u200D|\uFEFF){8,}/g;
 
 export interface Payload {
     path: string;
+    /** The block, for text in a Bard field. */
+    at?: BlockPosition;
 }
 
 export interface Decoded {
@@ -100,5 +104,8 @@ function parse(digits: string): Payload | null {
 }
 
 function isPayload(value: unknown): value is Payload {
-    return typeof value === 'object' && value !== null && typeof (value as Payload).path === 'string';
+    if (typeof value !== 'object' || value === null) return false;
+    const { path, at } = value as Record<string, unknown>;
+
+    return typeof path === 'string' && (at === undefined || (Array.isArray(at) && at.every(Number.isInteger)));
 }

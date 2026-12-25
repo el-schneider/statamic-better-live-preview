@@ -17,6 +17,7 @@ That's it. Open any entry or term and start Live Preview.
 ## Features
 
 - **Click to field**: hover any text, image or block to see its blueprint path (`Page builder › Hero › Heading`), and click to switch tabs, expand the set, scroll to the field and focus it.
+- **Straight to the paragraph in Bard**: a click on a paragraph, heading, list item or quote puts the cursor in that block, however long the text is.
 - **No template changes for text, images and links**: text, Markdown, Bard, table cells and list items carry their field path. Images (including Glide URLs) and links to entries and terms map by their exact URL. Anything else in a set selects the set. Hold Alt (⌥) to select the set instead of the field.
 - **One attribute for everything else**: [mark any element](#making-other-elements-clickable) with its field handle, for fields that render no text, such as related entries, toggles or videos.
 - **Show in preview**: hover a field in the form to outline it in the preview, or use **Show in preview** on any field or set the preview renders to scroll the preview to it. Works in the pop-out window too.

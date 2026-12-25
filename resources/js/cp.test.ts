@@ -16,6 +16,7 @@ beforeAll(async () => {
     vi.stubGlobal('Statamic', {
         booting: (callback: () => void) => (boot = callback),
         $config: { get: () => ({ fieldtypes: ['text', 'toggle', 'video', 'acme_rating'] }) },
+        $bard: { addExtension: () => {} },
         $components: { register: () => {} },
         $events: { $on: () => {} },
         $fieldActions: { add: (binding: string) => fieldActions.push(binding) },

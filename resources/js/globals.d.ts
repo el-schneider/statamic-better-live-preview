@@ -1,5 +1,5 @@
 // What the Statamic CP provides at runtime to every addon script.
-export {};
+import type { BardEditor } from './bard';
 
 declare global {
     function __(key: string, replacements?: Record<string, string | number>): string;
@@ -11,12 +11,25 @@ declare global {
         values: { value: unknown };
     }
 
+    interface Tiptap {
+        core: {
+            Extension: {
+                create(
+                    config: { name: string; onCreate(): void; onDestroy(): void } & ThisType<{ editor: BardEditor }>,
+                ): object;
+            };
+        };
+    }
+
     const Statamic: {
         booting(callback: () => void): void;
         $config: {
             get(key: 'cpUrl'): string;
             /** Provided by the addon's ServiceProvider. */
             get(key: 'betterLivePreview'): { fieldtypes: string[] };
+        };
+        $bard: {
+            addExtension(callback: (context: { tiptap: Tiptap }) => object): void;
         };
         $components: { register(name: string, component: unknown): void };
         $fieldActions: { add(binding: string, action: object): void };
