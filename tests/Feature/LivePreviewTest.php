@@ -365,7 +365,7 @@ it('places the Bard payload in the last text that is not code', function (array 
     PreviewEncoder::encode($entry, []);
 
     $text = $content[$index]['text'];
-    $content[$index]['text'] = $marked.Stega::encode(['path' => 'body']).substr($text, strlen($marked));
+    $content[$index]['text'] = $marked.Stega::encode(['path' => 'body', 'at' => [0]]).substr($text, strlen($marked));
 
     expect($entry->get('body')[0]['content'])->toBe($content);
 })->with([
@@ -374,6 +374,42 @@ it('places the Bard payload in the last text that is not code', function (array 
     'hard break at the end' => [[['type' => 'text', 'text' => 'Line one.'], ['type' => 'hardBreak']], 0, 'Line one.'],
     'text after a hard break' => [[['type' => 'text', 'text' => 'Line one'], ['type' => 'hardBreak'], ['type' => 'text', 'text' => 'Line two!']], 2, 'Line two!'],
 ]);
+
+it('gives every Bard block its position, without counting the empty ones that remove_empty_nodes drops', function (mixed $removeEmptyNodes) {
+    $text = fn (string $text): array => ['type' => 'text', 'text' => $text];
+    $paragraph = fn (string $value): array => ['type' => 'paragraph', 'content' => [$text($value)]];
+    $body = [
+        ['type' => 'paragraph'],
+        ['type' => 'heading', 'attrs' => ['level' => 2], 'content' => [$text('Title')]],
+        ['type' => 'paragraph'],
+        ['type' => 'set', 'attrs' => ['id' => 'callout-1', 'values' => ['type' => 'callout', 'title' => 'Heads up']]],
+        ['type' => 'bulletList', 'content' => [
+            ['type' => 'listItem', 'content' => [$paragraph('One')]],
+            ['type' => 'listItem', 'content' => [$paragraph('Two'), ['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => [$paragraph('Deep')]]]]]],
+        ]],
+    ];
+    $entry = page([]);
+    $entry->blueprint()->ensureFieldHasConfig('body', ['remove_empty_nodes' => $removeEmptyNodes]);
+    $entry->set('body', $entry->blueprint()->field('body')->setValue($body)->process()->value());
+
+    PreviewEncoder::encode($entry, []);
+
+    $marked = json_encode($entry->get('body'), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    expect($marked)
+        ->toContain('Title'.Stega::encode(['path' => 'body', 'at' => [0]]))
+        ->toContain('Heads up'.Stega::encode(['path' => 'body.callout-1.title']))
+        ->toContain('One'.Stega::encode(['path' => 'body', 'at' => [2, 0, 0]]))
+        ->toContain('Two'.Stega::encode(['path' => 'body', 'at' => [2, 1, 0]]))
+        ->toContain('Deep'.Stega::encode(['path' => 'body', 'at' => [2, 1, 1, 0, 0]]));
+})->with([false, true, 'trim']);
+
+it('gives inline Bard, which is a single block, no position', function () {
+    $entry = page(['body' => [['type' => 'text', 'text' => 'Inline']]]);
+
+    PreviewEncoder::encode($entry, []);
+
+    expect($entry->get('body')[0]['text'])->toBe('Inline'.Stega::encode(['path' => 'body']));
+});
 
 it('leaves Bard code alone', function () {
     $entry = page(['body' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'php artisan', 'marks' => [['type' => 'code']]]]]]]);

@@ -8,7 +8,7 @@
  */
 import { breadcrumb, createUrlMatcher, isParentMessage, parseConfig } from './overlay-model';
 import { decode, mayHavePayload } from './stega';
-import type { Body, FrameMessage, OverlayConfig } from './types';
+import type { BlockPosition, Body, FrameMessage, OverlayConfig } from './types';
 
 const SOURCE = 'statamic-better-live-preview';
 const HOVER_ATTRIBUTE = 'data-better-live-preview-hover';
@@ -26,6 +26,8 @@ const WATCHED_ATTRIBUTES = [...LABELLED_ATTRIBUTES, ...URL_ATTRIBUTES, 'content'
 interface Target {
     path: string;
     element: Element;
+    /** The text block the element shows, for text in a Bard field. */
+    at?: BlockPosition;
 }
 
 /** What the overlay draws for the current target, so moves within it cost nothing. */
@@ -61,8 +63,10 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
     let attributed = new Map<Element, string[]>();
     /** Attribute values that named no field, warned about once. */
     const unresolved = new Set<string>();
-    /** Per text node: where each field's text ends, to tell fields apart that share one text node. */
-    let segments = new WeakMap<Text, { end: number; path: string }[]>();
+    /** Per text node: where each field's or block's text ends, to tell apart what shares one text node. */
+    let segments = new WeakMap<Node, { end: number; path: string; at?: BlockPosition }[]>();
+    /** Elements with the Bard text blocks they show, rebuilt on every scan. */
+    let blocks = new Map<Element, Target[]>();
     /** Element → set paths and multi-element field paths whose region it is. */
     let regions = new Map<Element, string[]>();
     let regionOf = new Map<string, Element>();
@@ -125,6 +129,7 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
                     // Caret offsets count the characters the node holds, payloads included.
                     end: headless ? rawEnd : offset,
                     path: payload.path,
+                    at: payload.at,
                 })),
             );
             for (const { payload } of decoded.payloads) found.add(payload.path);
@@ -187,6 +192,7 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         computeRegions();
         resolveAttributes();
         computeRegions();
+        locateBlocks();
         scans++;
     }
 
@@ -263,43 +269,78 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
         }
     }
 
+    /**
+     * A block's payload sits in its last text, which may be bold or a link: the block is then the
+     * element around that inline one, unless it shows other fields too.
+     */
+    function locateBlocks(): void {
+        blocks = new Map();
+        const marked = [...marks, ...attributed];
+        const showsOnly = (path: string, block: Element) =>
+            marked.every(([element, paths]) => !block.contains(element) || paths.every((other) => other === path));
+
+        for (const [element, paths] of marks) {
+            for (const node of element.childNodes) {
+                for (const { path, at } of segments.get(node) ?? []) {
+                    if (!at || !paths.includes(path)) continue;
+
+                    let block = element;
+                    while (block.parentElement && getComputedStyle(block).display.startsWith('inline')) {
+                        block = block.parentElement;
+                    }
+                    if (block !== element && (isLandmark(block) || !showsOnly(path, block))) block = element;
+
+                    for (const holder of new Set([element, block])) {
+                        blocks.set(holder, [...(blocks.get(holder) ?? []), { path, at, element: block }]);
+                    }
+                }
+            }
+        }
+    }
+
     // --- Targets --------------------------------------------------------------------------
 
     /** Innermost first: the field under the pointer, then its set, then the sets around that. */
     function targetsAt(start: Element, x: number, y: number): Target[] {
         const targets: Target[] = [];
-        const add = (path: string, element: Element) => {
-            if (!targets.some((target) => target.path === path)) targets.push({ path, element });
+        const add = (target: Target) => {
+            if (!targets.some(({ path }) => path === target.path)) targets.push(target);
         };
 
         for (let element: Element | null = start; element; element = element.parentElement) {
-            const paths = pathsOf(element);
-            if (paths.length) {
-                const path = pickPath(element, paths, x, y);
-                add(path, regionOf.get(path) ?? element);
-            }
+            const target = targetOf(element, x, y);
+            if (target) add(target);
 
-            for (const path of regions.get(element) ?? []) add(path, element);
+            for (const path of regions.get(element) ?? []) add({ path, element });
         }
 
         return targets;
     }
 
-    /** Several fields in one element: the one under the caret, else the one inside the surrounding set. */
-    function pickPath(element: Element, paths: string[], x: number, y: number): string {
-        if (paths.length === 1) return paths[0];
+    /**
+     * What the element itself shows. Several fields or blocks in one element: the one under the
+     * caret, else the field inside the surrounding set.
+     */
+    function targetOf(element: Element, x: number, y: number): Target | null {
+        const shown = blocks.get(element) ?? [];
+        const paths = [...new Set([...pathsOf(element), ...shown.map(({ path }) => path)])];
+        if (!paths.length) return null;
+        if (paths.length === 1 && shown.length === 1) return shown[0];
+
+        const field = (path: string): Target => ({ path, element: regionOf.get(path) ?? element });
+        if (paths.length === 1 && !shown.length) return field(paths[0]);
 
         const caret = caretAt(x, y);
         if (caret && caret.node.parentElement === element) {
             const segment = segments.get(caret.node)?.find(({ end }) => caret.offset <= end);
-            if (segment) return segment.path;
+            if (segment) return segment.at ? { path: segment.path, at: segment.at, element } : field(segment.path);
         }
 
-        return (
+        return field(
             paths.find((path) => {
                 const set = map.fields[path]?.set;
                 return set && regionOf.get(set)?.contains(element);
-            }) ?? paths[0]
+            }) ?? paths[0],
         );
     }
 
@@ -541,7 +582,7 @@ export function start(config: OverlayConfig | null, cpOrigin?: string): () => vo
             event.stopImmediatePropagation();
             pinned = null;
             show(target);
-            send({ type: 'select', ref: map.ref, path: target.path });
+            send({ type: 'select', ref: map.ref, path: target.path, at: target.at });
         },
         { capture: true, signal },
     );

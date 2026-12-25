@@ -338,6 +338,61 @@ describe('field attribute', () => {
     });
 });
 
+describe('Bard blocks', () => {
+    const block = (...at: number[]) => vercelStegaEncode({ path: 'body', at });
+    const bard: OverlayConfig = {
+        ...config,
+        map: { ...config.map, fields: { ...config.map.fields, body: { label: 'Body', type: 'bard' } } },
+    };
+    const clickOn = (selector: string) => {
+        posted = [];
+        document.querySelector(selector)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        return posted.at(-1);
+    };
+    const render = (html: string) => {
+        document.body.innerHTML = html;
+        stop = start(bard);
+        fromCp({ type: 'init', inspect: true });
+    };
+
+    it('name the clicked block, and the field alone between blocks', () => {
+        render(
+            `<div id="body"><h2>Title${block(0)}</h2><ul><li><p>One${block(1, 0, 0)}</p></li></ul><p>End${block(2)}</p></div>`,
+        );
+
+        expect(clickOn('h2')).toMatchObject({ type: 'select', path: 'body', at: [0] });
+        expect(clickOn('li p')).toMatchObject({ type: 'select', path: 'body', at: [1, 0, 0] });
+        expect(clickOn('#body')).toMatchObject({ type: 'select', path: 'body', at: undefined });
+    });
+
+    it('span the whole paragraph when it ends in bold text or a link', () => {
+        // happy-dom computes no display for inline elements.
+        const inline = 'style="display: inline"';
+        render(
+            `<div><p id="a">See <a ${inline} href="/x"><b ${inline}>this${block(0)}</b></a></p><p>End${block(1)}</p></div>`,
+        );
+
+        expect(clickOn('#a')).toMatchObject({ path: 'body', at: [0] });
+        expect(clickOn('#a b')).toMatchObject({ path: 'body', at: [0] });
+    });
+
+    it('stay in their inline element when the one around it shows another field', () => {
+        render(`<p id="card"><i>Title${hidden('title')}</i> <span style="display: inline">Text${block(0)}</span></p>`);
+
+        expect(clickOn('span')).toMatchObject({ path: 'body', at: [0] });
+        expect(clickOn('i')).toMatchObject({ path: 'title', at: undefined });
+        expect(clickOn('#card')).toBeUndefined();
+    });
+
+    it('are told apart by the caret when they share a text node, as `bard_text` renders them', () => {
+        render(`<p>One${block(0)} Two${block(1)}</p>`);
+        const node = document.querySelector('p')!.firstChild;
+        document.caretPositionFromPoint = () => ({ offsetNode: node, offset: 5 }) as unknown as CaretPosition;
+
+        expect(clickOn('p')).toMatchObject({ path: 'body', at: [1] });
+    });
+});
+
 describe('stop', () => {
     it('removes the overlay and stops listening', async () => {
         const sheets = document.adoptedStyleSheets.length;

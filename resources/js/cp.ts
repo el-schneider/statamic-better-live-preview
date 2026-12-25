@@ -6,12 +6,13 @@
  * CP window without the form, so messages hop between windows over a BroadcastChannel.
  */
 import { watch } from 'vue';
+import { findBlock, registerBardExtension } from './bard';
 import FollowToggle from './FollowToggle.vue';
 import { isFrameMessage } from './messages';
 import { resolvePath } from './resolve';
 import { forgetPreview, overlayWindows, preview } from './store';
 import Toggle from './Toggle.vue';
-import type { Body, FrameMessage, OverlayConfig, ParentMessage } from './types';
+import type { BlockPosition, Body, FrameMessage, OverlayConfig, ParentMessage } from './types';
 
 type ToFrame = Body<ParentMessage>;
 /** Between the windows of one browser, which may edit several items at once: frame messages name their item. */
@@ -44,6 +45,7 @@ Statamic.booting(() => {
     Statamic.$components.register('better-live-preview-toggle', Toggle);
     Statamic.$components.register('better-live-preview-follow-toggle', FollowToggle);
     registerFieldActions();
+    registerBardExtension();
     Statamic.$events.$on('publish-container-created', (container) => containers.set(container.name, container));
     Statamic.$events.$on('publish-container-destroyed', ({ name }) => {
         containers.delete(name);
@@ -154,7 +156,7 @@ function handle(message: FrameMessage, local: boolean): boolean {
         if (preview.inspect) remember(container, message.paths);
         else forgetPreview();
     }
-    if (message.type === 'select' && preview.inspect) void open(container, message.path);
+    if (message.type === 'select' && preview.inspect) void open(container, message.path, message.at);
 
     return true;
 }
@@ -175,7 +177,7 @@ function containerFor(ref: string): PublishContainer | undefined {
 
 // --- Opening a field -----------------------------------------------------------------------
 
-async function open(container: PublishContainer, path: string): Promise<void> {
+async function open(container: PublishContainer, path: string, at?: BlockPosition): Promise<void> {
     const resolved = resolvePath(container.values.value, path);
     const find = () =>
         resolved
@@ -197,13 +199,21 @@ async function open(container: PublishContainer, path: string): Promise<void> {
     await wait(reducedMotion.matches ? 50 : 280);
 
     element = find() ?? element;
-    element.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    const block = at ? findBlock((editor) => editor.closest(FIELD) === element, at) : null;
+    const target = block?.element ?? element;
+    target.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
 
-    const control = resolved?.row ? firstControl(element) : ownControl(element);
-    // Statamic's textarea has a `focus` prop that can shadow the native method.
-    if (control) HTMLElement.prototype.focus.call(control, { preventScroll: true });
+    if (block) {
+        block.focus();
+    } else {
+        const control = resolved?.row ? firstControl(element) : ownControl(element);
+        // Statamic's textarea has a `focus` prop that can shadow the native method.
+        if (control) HTMLElement.prototype.focus.call(control, { preventScroll: true });
+    }
+    // The preview already shows what was clicked there; "Follow focus" must not scroll it for this focus.
+    clearTimeout(highlightTimer);
 
-    flash(element);
+    flash(target);
 }
 
 /** The field's first control, skipping fields nested in it (a Bard field's sets, a group's fields). */

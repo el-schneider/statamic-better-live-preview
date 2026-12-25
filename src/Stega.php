@@ -22,7 +22,7 @@ final class Stega
     private const DIGITS = ["\u{200B}", "\u{200C}", "\u{200D}", "\u{FEFF}"];
 
     /**
-     * @param  array<string, string>  $payload
+     * @param  array<string, mixed>  $payload
      */
     public static function encode(array $payload): string
     {

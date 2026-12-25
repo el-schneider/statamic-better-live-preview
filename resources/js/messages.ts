@@ -12,6 +12,10 @@ export function isFrameMessage(data: unknown): data is FrameMessage {
             Array.isArray(message.paths) &&
             message.paths.every((path) => typeof path === 'string') &&
             (message.needsConfig === undefined || typeof message.needsConfig === 'boolean')) ||
-        (message.type === 'select' && typeof message.path === 'string')
+        (message.type === 'select' &&
+            typeof message.path === 'string' &&
+            (message.at === undefined ||
+                (Array.isArray(message.at) &&
+                    message.at.every((index: unknown) => Number.isInteger(index) && (index as number) >= 0))))
     );
 }
