@@ -26,8 +26,8 @@ jobs:
         with:
           persist-credentials: true
 
-      # v2
-      - uses: shivammathur/setup-php@b604ade2a87db23f8871b7182e69ec5e75effb45
+      # 2.41.0
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
         with:
           php-version: '8.4'
           coverage: none
@@ -35,7 +35,7 @@ jobs:
       # Same dependencies as the CI build, so both produce the same files.
       - run: composer update --no-interaction --prefer-dist --prefer-lowest
 
-      # v7.1.0
+      # v7.2.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
@@ -44,7 +44,7 @@ jobs:
 
       - run: npm run build
 
-      # v7.2.1
+      # v7.3.1
       - uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6
         with:
           commit_message: 'chore: build assets for distribution'
