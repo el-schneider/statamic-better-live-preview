@@ -2,6 +2,20 @@
 
 All notable changes to `statamic-better-live-preview` will be documented in this file.
 
+## v0.4.0 - 2026-12-25
+
+### Added
+
+- Clicking text in a Bard field goes to the exact paragraph, heading, list item or quote: the form scrolls to it and puts the cursor there. Works in the pop-out window and with Bard fields inside sets.
+
+### Changed
+
+- Hovering Bard text in the preview outlines the paragraph under the pointer instead of the whole field.
+
+### Fixed
+
+- With **Follow focus** on, clicking in the preview no longer scrolls it away from the text you clicked.
+
 ## v0.3.0 - 2026-12-17
 
 ### Added
